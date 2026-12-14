@@ -25,6 +25,12 @@ For temporary testing: unzip the Firefox archive, open `about:debugging#/runtime
 
 Open ezEx settings, select your AI provider and model, and enter its API key. Ollama runs locally without an API key. Other providers may charge for API usage.
 
+## Repeat a request and change shortcuts
+
+**Заполнить тест** reuses saved answers when available. **Запросить заново** calls the current provider even when the form is already cached. It saves the new answers without changing the form; use **Вставить сохранённые ответы** if you want to apply them. A failed fresh request keeps the previous saved answers. A fresh request may count towards your provider quota.
+
+In **Управление и индикатор**, assign a shortcut to **Запросить заново** or any other listed action. You can use a single key or a combination; the page must be focused and your browser/OS must pass the key through. Shortcuts are not intercepted while typing in a form. Choose **Компактный** for a small status mark or **Выключен** to show status only in the extension popup.
+
 ## Build from source (developers)
 
 Requires Node.js and npm.

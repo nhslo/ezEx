@@ -273,9 +273,11 @@
               </button>
             </div>
             <p class="help">
-              Нажмите на поле и зажмите своё сочетание с Ctrl, Alt или ⌘.
-              Backspace очищает, Escape завершает ввод. Запуск не срабатывает
-              при вводе текста в форме.
+              Нажмите на поле и введите клавишу или сочетание. Backspace или
+              Delete без модификаторов очищает поле, Escape завершает ввод, Tab
+              переключает поле. Горячие клавиши не перехватываются при вводе
+              текста. Сочетания, зарезервированные браузером или системой, могут
+              быть недоступны.
             </p>
             <div class="shortcut-grid">
               <label for="shortcutRun">Заполнить тест</label
@@ -285,6 +287,14 @@
                 type="text"
                 readonly
                 aria-label="Сочетание для заполнения теста"
+              />
+              <label for="shortcutRegenerate">Запросить заново</label>
+              <input
+                id="shortcutRegenerate"
+                data-shortcut-action="regenerate"
+                type="text"
+                readonly
+                aria-label="Сочетание для повторного запроса"
               />
               <label for="shortcutSettings">Открыть настройки</label
               ><input

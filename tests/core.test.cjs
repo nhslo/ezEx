@@ -42,6 +42,7 @@ function harness(fetchImpl, getImpl) {
   let listener;
   const posts = [];
   let frameActions = 0;
+  const topIndicators = [];
   let uninstallOptions = null;
   const api = {
     management: {
@@ -109,7 +110,13 @@ function harness(fetchImpl, getImpl) {
               signature: "local",
             },
           };
+        if (message.type === "FRAME_INDICATOR") {
+          assert.equal(options.frameId, 0);
+          topIndicators.push(message.payload.state);
+          return { ok: true, data: true };
+        }
         assert.equal(options.frameId, 5);
+        assert.equal(message.payload.indicatorInTop, true);
         frameActions++;
         await new Promise((resolve) => setTimeout(resolve, 5));
         return {
@@ -205,6 +212,7 @@ function harness(fetchImpl, getImpl) {
   return {
     send,
     storage,
+    topIndicators,
     posts,
     get uninstallOptions() {
       return uninstallOptions;
@@ -288,7 +296,20 @@ test("shortcut normalization is layout-independent and rejects duplicate assignm
     }),
     "Ctrl+Shift+KeyK",
   );
-  assert.equal(E.normalizeShortcut("Shift+KeyP"), "");
+  assert.equal(E.normalizeShortcut("Shift+KeyP"), "Shift+KeyP");
+  assert.equal(E.normalizeShortcut("NumpadAdd"), "NumpadAdd");
+  assert.equal(E.normalizeShortcut("Ctrl+BracketLeft"), "Ctrl+BracketLeft");
+  assert.equal(E.normalizeShortcut("Ctrl+Backspace"), "Ctrl+Backspace");
+  assert.equal(E.normalizeShortcut("Backspace"), "");
+  assert.equal(
+    E.shortcutFromEvent({
+      code: "KeyA",
+      ctrlKey: true,
+      altKey: true,
+      getModifierState: () => true,
+    }),
+    "",
+  );
   assert.equal(
     E.sanitizeConfig({ indicatorMode: "invalid" }).indicatorMode,
     "normal",
@@ -591,6 +612,47 @@ test("force regeneration is explicit, separate tests do not share results", asyn
     null,
   );
 });
+test("failed regeneration leaves the previous saved answers intact", async () => {
+  let fail = false;
+  const h = harness(({ questions }) =>
+    fail
+      ? new Response(JSON.stringify({ error: { message: "Unavailable" } }), {
+          status: 503,
+        })
+      : new Response(JSON.stringify(candidate(questions.map(answer))), {
+          status: 200,
+        }),
+  );
+  const input = schema(1);
+  const first = await h.send("GENERATE_ANSWERS", { schema: input });
+  fail = true;
+  await assert.rejects(
+    h.send("GENERATE_ANSWERS", { schema: input, force: true }),
+    /503/,
+  );
+  const cached = await h.send("GENERATE_ANSWERS", { schema: input });
+  assert.equal(cached.cached, true);
+  assert.deepEqual(cached.answers, first.answers);
+});
+
+test("concurrent requests for different actions are not silently merged", async () => {
+  const h = harness();
+  const results = await Promise.allSettled([
+    h.send("ROUTE_ACTION", { tabId: 1, action: "run" }),
+    h.send("ROUTE_ACTION", { tabId: 1, action: "regenerate" }),
+  ]);
+  assert.equal(
+    results.filter((result) => result.status === "fulfilled").length,
+    1,
+  );
+  assert.match(
+    results.find((result) => result.status === "rejected").reason.message,
+    /Дождитесь/,
+  );
+  await h.send("ROUTE_ACTION", { tabId: 1, action: "regenerate" });
+  assert.equal(h.frameActions, 2);
+});
+
 test("popup, hotkeys and autorun route to one explicit visible frame", async () => {
   const h = harness();
   await Promise.all([
@@ -598,6 +660,7 @@ test("popup, hotkeys and autorun route to one explicit visible frame", async () 
     h.send("ROUTE_ACTION", { tabId: 1, action: "run" }),
   ]);
   assert.equal(h.frameActions, 1);
+  assert.deepEqual(h.topIndicators, ["running", "done"]);
   assert.equal(h.storage["ezex:job:1"].status, "done");
 });
 test("content scripts receive no API key and cannot change settings", async () => {

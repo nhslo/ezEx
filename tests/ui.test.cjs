@@ -282,3 +282,27 @@ test("provider drafts survive switching and revealed keys are hidden again", asy
   await ready(() => $("model").value.startsWith("gemini"));
   assert.equal($("apiKey").value, "draft-gemini-key");
 });
+
+test("popup exposes fresh requests without expanding advanced settings", async (t) => {
+  const dom = page("popup");
+  const w = dom.window;
+  t.after(() => w.close());
+  const $ = (id) => w.document.getElementById(id);
+  await ready(() => $("connection").textContent === "Форма найдена");
+  assert.equal($("btnRegenerate").closest("details"), null);
+  await w.EzEx.request("SAVE_CONFIG", {
+    shortcuts: { ...w.EzEx.DEFAULT_SHORTCUTS, regenerate: "F8" },
+  });
+  await ready(
+    () =>
+      $("regenerateShortcut").textContent === "F8" &&
+      !$("regenerateShortcut").hidden,
+  );
+  $("btnRegenerate").click();
+  await ready(() => $("btnRegenerate").disabled);
+  await ready(() => !$("btnRegenerate").disabled);
+  assert.equal($("requestCount").textContent, "3");
+  assert.equal($("answersCount").textContent, "61");
+  const state = await w.EzEx.request("GET_TAB_STATE", { tabId: 1 });
+  assert.equal(state.job.action, "regenerate");
+});

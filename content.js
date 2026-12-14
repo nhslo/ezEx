@@ -12,6 +12,9 @@
     'textarea, input[data-automation-id="textInput"], input[type="text"], input[type="number"], input:not([type]), [contenteditable="true"][role="textbox"]';
   let currentAction = null;
   let config = { ...E.DEFAULTS };
+  let configRevision = 0;
+  let configLoaded = false;
+  let localIndicator = true;
   let schemaMemo = null;
   let indicatorTimer;
   let indicatorActive = false;
@@ -29,8 +32,13 @@
 
   E.listen((message) => {
     if (message.type === "FRAME_PROBE") return probe();
+    if (message.type === "FRAME_INDICATOR" && window === window.top) {
+      showIndicator(message.payload.message, message.payload.state);
+      return true;
+    }
     if (message.type === "FRAME_ACTION") {
       if (!currentAction) {
+        localIndicator = message.payload?.indicatorInTop !== true;
         currentAction = performAction(message.payload?.action || "run").finally(
           () => {
             currentAction = null;
@@ -387,7 +395,7 @@
     try {
       config = await E.request("GET_CONFIG");
       if (config.enabled === false) throw new Error("ezEx на паузе.");
-      showIndicator("Читаю вопросы…", "running");
+      if (localIndicator) showIndicator("Читаю вопросы…", "running");
       const schema = await buildSchema();
       if (!schema.questions.length)
         throw new Error(
@@ -409,7 +417,8 @@
           requestCount: 0,
           signature: signature(),
         };
-        showIndicator("Найдено вопросов: " + schema.questions.length, "done");
+        if (localIndicator)
+          showIndicator("Найдено вопросов: " + schema.questions.length, "done");
         return result;
       }
       let result;
@@ -430,7 +439,13 @@
           requestCount: 0,
         };
       } else {
-        showIndicator("Получаю ответы…", "running");
+        if (localIndicator)
+          showIndicator(
+            action === "regenerate"
+              ? "Запрашиваю новые ответы…"
+              : "Получаю ответы…",
+            "running",
+          );
         result = await E.request("GENERATE_ANSWERS", {
           schema,
           force: action === "regenerate",
@@ -443,10 +458,11 @@
           throw new Error(
             "ezEx на паузе. Ответы сохранены, вставка остановлена.",
           );
-        showIndicator(
-          result.cached ? "Вставляю сохранённые ответы…" : "Заполняю форму…",
-          "running",
-        );
+        if (localIndicator)
+          showIndicator(
+            result.cached ? "Вставляю сохранённые ответы…" : "Заполняю форму…",
+            "running",
+          );
         stats = await applyAnswers(
           schema,
           result.answers,
@@ -468,23 +484,24 @@
         stats,
         signature: signature(),
       };
-      showIndicator(
-        stats
-          ? "Заполнено: " +
-              stats.filled +
-              ". Уже заполнено: " +
-              stats.skipped +
-              ". Не вставлено: " +
-              stats.missing +
-              (schema.unsupportedCount
-                ? ". Вручную: " + schema.unsupportedCount
-                : "")
-          : "Ответы сохранены: " + result.answers.length,
-        "done",
-      );
+      if (localIndicator)
+        showIndicator(
+          stats
+            ? "Заполнено: " +
+                stats.filled +
+                ". Уже заполнено: " +
+                stats.skipped +
+                ". Не вставлено: " +
+                stats.missing +
+                (schema.unsupportedCount
+                  ? ". Вручную: " + schema.unsupportedCount
+                  : "")
+            : "Ответы сохранены: " + result.answers.length,
+          "done",
+        );
       return summary;
     } catch (error) {
-      showIndicator(error.message, "error");
+      if (localIndicator) showIndicator(error.message, "error");
       throw error;
     }
   }
@@ -807,6 +824,7 @@
       lastIndicator = null;
     }
     if (
+      !configLoaded ||
       !indicatorActive ||
       !lastIndicator ||
       config.indicatorMode === "off" ||
@@ -863,6 +881,7 @@
     "keydown",
     (event) => {
       if (
+        !configLoaded ||
         event.repeat ||
         event.isComposing ||
         event.getModifierState?.("AltGraph") ||
@@ -874,8 +893,9 @@
       let action = Object.keys(shortcuts).find(
         (key) => shortcuts[key] && shortcuts[key] === combo,
       );
-      const editable = event.target?.closest?.(
-        'input, textarea, select, [contenteditable="true"], [role="textbox"], [role="combobox"]',
+      const target = event.composedPath?.()[0] || event.target;
+      const editable = target?.closest?.(
+        'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]',
       );
       if (
         !action &&
@@ -890,29 +910,38 @@
         action = "run";
       if (!action && !editable && config.legacyCtrlA && combo === "Ctrl+KeyA")
         action = "run";
+      const isActivatingControl =
+        ["Space", "Enter"].includes(combo) &&
+        target?.closest?.(
+          "button, a[href], summary, [role=button], [role=checkbox], [role=radio]",
+        );
       if (
         !action ||
-        (action === "run" && (editable || config.enabled === false))
+        editable ||
+        isActivatingControl ||
+        (["run", "regenerate"].includes(action) && config.enabled === false)
       )
         return;
       event.preventDefault();
       event.stopPropagation();
       const type = {
         run: "ROUTE_ACTION",
+        regenerate: "ROUTE_ACTION",
         settings: "OPEN_OPTIONS",
         indicator: "TOGGLE_INDICATOR",
         pause: "TOGGLE_ENABLED",
         uninstall: "REQUEST_UNINSTALL",
       }[action];
-      E.request(type, action === "run" ? { action: "run" } : {})
-        .then((saved) => {
+      E.request(type, type === "ROUTE_ACTION" ? { action } : {})
+        .then(() => {
           if (action === "pause" || action === "indicator") {
-            config = saved;
-            renderIndicator();
-            scheduleAuto();
+            refreshConfig();
           }
         })
-        .catch((error) => showIndicator(error.message, "error"));
+        .catch((error) => {
+          if (type !== "ROUTE_ACTION" || window === window.top)
+            showIndicator(error.message, "error");
+        });
     },
     true,
   );
@@ -944,29 +973,28 @@
       }
     }, 1500);
   }
-  E.request("GET_CONFIG")
-    .then((saved) => {
-      config = saved;
-      EzExTheme.apply(config.uiTheme || "auto");
-      EzExLocale.apply(config.uiLanguage || "auto");
-      scheduleAuto();
-    })
-    .catch(() => {});
-  api.storage.onChanged.addListener((changes, area) => {
-    if (
-      area !== "local" ||
-      !Object.keys(changes).some((key) => key in E.DEFAULTS)
-    )
-      return;
+  function refreshConfig() {
+    const revision = ++configRevision;
     E.request("GET_CONFIG")
       .then((saved) => {
+        if (revision !== configRevision) return;
         config = saved;
+        configLoaded = true;
         EzExTheme.apply(config.uiTheme || "auto");
         EzExLocale.apply(config.uiLanguage || "auto");
         renderIndicator();
         scheduleAuto();
       })
       .catch(() => {});
+  }
+  refreshConfig();
+  api.storage.onChanged.addListener((changes, area) => {
+    if (
+      area !== "local" ||
+      !Object.keys(changes).some((key) => key in E.DEFAULTS)
+    )
+      return;
+    refreshConfig();
   });
   EzExTheme.subscribe(renderIndicator);
   if (

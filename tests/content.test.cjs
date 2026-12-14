@@ -65,6 +65,8 @@ function fixture(cachedAnswers = answers, settings = {}) {
   const w = dom.window;
   let listener;
   let generations = 0;
+  const routed = [];
+  const forced = [];
   let storageListener;
   w.HTMLElement.prototype.getClientRects = function () {
     return this.closest("[hidden]") ? [] : [{ width: 100, height: 20 }];
@@ -100,6 +102,7 @@ function fixture(cachedAnswers = answers, settings = {}) {
           };
         if (message.type === "GENERATE_ANSWERS") {
           generations++;
+          forced.push(message.payload.force);
           return {
             ok: true,
             data: {
@@ -109,6 +112,10 @@ function fixture(cachedAnswers = answers, settings = {}) {
               cached: false,
             },
           };
+        }
+        if (message.type === "ROUTE_ACTION") {
+          routed.push(message.payload.action);
+          return { ok: true, data: true };
         }
         throw new Error("Unexpected message: " + message.type);
       },
@@ -148,6 +155,8 @@ function fixture(cachedAnswers = answers, settings = {}) {
   return {
     dom,
     w,
+    routed,
+    forced,
     send,
     setConfig(patch) {
       Object.assign(settings, patch);
@@ -332,5 +341,42 @@ test("checkboxes still restore correctly when the page replaces their DOM after 
       (input) => input.checked,
     ),
     [true, true, false],
+  );
+});
+
+test("retry hotkey routes a fresh generation and does not intercept editable text", async (t) => {
+  const f = fixture(answers, {
+    shortcuts: { ...E.DEFAULT_SHORTCUTS, regenerate: "F8" },
+  });
+  t.after(() => f.w.close());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const press = (target) =>
+    target.dispatchEvent(
+      new f.w.KeyboardEvent("keydown", {
+        code: "F8",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  assert.equal(press(f.w.document.querySelector('input[type="text"]')), true);
+  assert.equal(press(f.w.document.body), false);
+  assert.deepEqual(f.routed, ["regenerate"]);
+  await f.send("FRAME_ACTION", { action: "regenerate" });
+  assert.deepEqual(f.forced, [true]);
+  assert.equal(
+    f.w.document.querySelector('input[type="text"]').value,
+    "старый ответ",
+  );
+});
+
+test("embedded form status can be rendered by the tab instead of the frame", async (t) => {
+  const f = fixture(answers, { indicatorMode: "compact" });
+  t.after(() => f.w.close());
+  await f.send("FRAME_ACTION", { action: "schema", indicatorInTop: true });
+  assert.equal(f.w.document.getElementById("ezex-status"), null);
+  await f.send("FRAME_INDICATOR", { message: "Working", state: "running" });
+  assert.equal(
+    f.w.document.getElementById("ezex-status").dataset.mode,
+    "compact",
   );
 });

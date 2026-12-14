@@ -423,7 +423,14 @@ if (typeof importScripts === "function") importScripts("shared.js");
       throw new Error(
         "Откройте сам тест в Teams или Forms и дождитесь вопросов. После обновления расширения перезагрузите вкладку.",
       );
-    return ready[0];
+    return {
+      ...ready[0],
+      indicatorInTop:
+        ready[0].frameId !== 0 &&
+        probes.some(
+          (probe) => probe.status === "fulfilled" && probe.value.frameId === 0,
+        ),
+    };
   }
   async function resolveTabId(payload, sender) {
     if (sender.tab?.id != null) return sender.tab.id;
@@ -441,8 +448,22 @@ if (typeof importScripts === "function") importScripts("shared.js");
     const action = payload.action || "run";
     if (!["run", "schema", "generate", "regenerate", "apply"].includes(action))
       throw new Error("Неизвестное действие.");
-    if (tabOperations.has(tabId)) return tabOperations.get(tabId);
+    const active = tabOperations.get(tabId);
+    if (active) {
+      if (active.action === action) return active.promise;
+      throw new Error(
+        "Дождитесь завершения текущего действия и повторите команду.",
+      );
+    }
     const promise = (async () => {
+      let indicatorInTop = false;
+      const notify = async (message, state) => {
+        if (indicatorInTop)
+          await E.tabRequest(tabId, 0, "FRAME_INDICATOR", {
+            message,
+            state,
+          }).catch(() => {});
+      };
       await setJob(tabId, {
         status: "running",
         stage: "Поиск открытого теста…",
@@ -461,12 +482,19 @@ if (typeof importScripts === "function") importScripts("shared.js");
       });
       try {
         const frame = await findFrame(tabId);
+        indicatorInTop = frame.indicatorInTop;
         await setJob(tabId, { signature: frame.signature });
+        await notify(
+          action === "regenerate"
+            ? "Запрашиваю новые ответы…"
+            : "Читаю вопросы…",
+          "running",
+        );
         const result = await E.tabRequest(
           tabId,
           frame.frameId,
           "FRAME_ACTION",
-          { action },
+          { action, indicatorInTop },
         );
         await setJob(tabId, {
           status: "done",
@@ -474,8 +502,17 @@ if (typeof importScripts === "function") importScripts("shared.js");
           ...result,
           finishedAt: Date.now(),
         });
+        await notify(
+          result.stats
+            ? "Заполнено: " + result.stats.filled
+            : action === "schema"
+              ? "Найдено вопросов: " + result.questionCount
+              : "Ответы сохранены: " + result.answersCount,
+          "done",
+        );
         return result;
       } catch (error) {
+        await notify(error.message, "error");
         await setJob(tabId, {
           status: "error",
           stage: error.message,
@@ -484,7 +521,7 @@ if (typeof importScripts === "function") importScripts("shared.js");
         throw error;
       }
     })();
-    tabOperations.set(tabId, promise);
+    tabOperations.set(tabId, { action, promise });
     try {
       return await promise;
     } finally {
@@ -567,9 +604,15 @@ if (typeof importScripts === "function") importScripts("shared.js");
         "У вопросов отсутствуют уникальные идентификаторы. Обновите страницу формы.",
       );
     const key = await E.schemaKey(schema);
-    if (generations.has(key)) return generations.get(key);
+    const active = generations.get(key);
+    if (active) {
+      if (active.force === force) return active.promise;
+      throw new Error(
+        "Для этой формы уже идёт запрос. Дождитесь завершения и повторите.",
+      );
+    }
     const promise = generateForm(schema, key, force, sender.tab?.id);
-    generations.set(key, promise);
+    generations.set(key, { force, promise });
     const keepAlive = setInterval(() => {
       api.runtime.getPlatformInfo().catch(() => {});
     }, 20000);
@@ -699,7 +742,7 @@ if (typeof importScripts === "function") importScripts("shared.js");
             () => countRequest(stage),
           );
         } catch (error) {
-          await persist();
+          if (!force) await persist();
           throw error;
         }
         const candidate = extractResponse(data, provider);
@@ -710,25 +753,29 @@ if (typeof importScripts === "function") importScripts("shared.js");
           if (attempt === 0) continue;
           throw new Error(
             error.message +
-              " Сохранено " +
-              answers.size +
-              " ответов. Повторите запуск или выберите другую модель.",
+              (force
+                ? " Предыдущие ответы не изменены."
+                : " Сохранено ответов: " + answers.size) +
+              " Повторите запуск или выберите другую модель.",
             { cause: error },
           );
         }
         const result = E.validateAnswers(parsed, pending);
         result.answers.forEach((answer) => answers.set(answer.id, answer));
         pending = result.missing;
-        await persist();
+        if (!force) await persist();
       }
       if (pending.length)
         throw new Error(
           provider.name +
             " не дал корректные ответы для " +
             pending.length +
-            " вопросов. Остальные сохранены; повторный запуск запросит только недостающие.",
+            (force
+              ? " вопросов. Предыдущие ответы не изменены."
+              : " вопросов. Остальные сохранены; повторный запуск запросит только недостающие."),
         );
     }
+    if (force) await persist();
     await setJob(tabId, { completed: answers.size, requestCount });
     return {
       answers: [...answers.values()],

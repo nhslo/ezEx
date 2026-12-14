@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "ezEx",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "description": "Teams, Microsoft Forms и Google Forms: Gemini, Claude, GPT и другие модели.",
   "icons": {
     "16": "icons/icon16.png",

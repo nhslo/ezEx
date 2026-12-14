@@ -84,6 +84,7 @@
   ];
   const DEFAULT_SHORTCUTS = Object.freeze({
     run: "Ctrl+Shift+KeyY",
+    regenerate: "",
     settings: "Alt+Shift+KeyO",
     indicator: "Alt+Shift+KeyI",
     pause: "Alt+Shift+KeyP",
@@ -375,12 +376,12 @@
     const code = parts.pop();
     const modifiers = ["Ctrl", "Alt", "Shift", "Meta"];
     if (
-      !/^(?:Key[A-Z]|Digit[0-9]|F(?:[1-9]|1[0-2])|Numpad[0-9]|Space|Enter|Arrow(?:Up|Down|Left|Right))$/.test(
+      !/^(?:Key[A-Z]|Digit[0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Numpad(?:[0-9]|Add|Subtract|Multiply|Divide|Decimal|Enter|Equal|Comma)|Space|Enter|Tab|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right)|Backquote|Minus|Equal|Bracket(?:Left|Right)|Backslash|Intl(?:Backslash|Ro|Yen)|Semicolon|Quote|Comma|Period|Slash|CapsLock|ScrollLock|Pause|PrintScreen|ContextMenu)$/.test(
         code || "",
       ) ||
       parts.some((part) => !modifiers.includes(part)) ||
       new Set(parts).size !== parts.length ||
-      !parts.some((part) => ["Ctrl", "Alt", "Meta"].includes(part))
+      (!parts.length && ["Tab", "Backspace", "Delete"].includes(code))
     )
       return "";
     return [...modifiers.filter((part) => parts.includes(part)), code].join(
@@ -388,6 +389,7 @@
     );
   }
   function shortcutFromEvent(event) {
+    if (event.isComposing || event.getModifierState?.("AltGraph")) return "";
     return normalizeShortcut(
       [
         event.ctrlKey && "Ctrl",

@@ -253,8 +253,12 @@
     "Горячие клавиши на Teams / Google Forms":
       "Shortcuts for Teams / Google Forms",
     Сбросить: "Reset",
-    "Нажмите на поле и зажмите своё сочетание с Ctrl, Alt или ⌘. Backspace очищает, Escape завершает ввод. Запуск не срабатывает при вводе текста в форме.":
-      "Focus a field and press a shortcut with Ctrl, Alt, or ⌘. Backspace clears it; Escape cancels. Run shortcuts are ignored while typing in a form.",
+    "Нажмите на поле и введите клавишу или сочетание. Backspace или Delete без модификаторов очищает поле, Escape завершает ввод, Tab переключает поле. Горячие клавиши не перехватываются при вводе текста. Сочетания, зарезервированные браузером или системой, могут быть недоступны.":
+      "Focus a field and press a key or a shortcut. Backspace or Delete alone clears it, Escape exits, and Tab moves focus. Shortcuts are ignored while typing. Browser or system shortcuts may be unavailable.",
+    "Сочетание для повторного запроса": "Retry shortcut",
+    "Сначала выключите запуск клавишей Num5.":
+      "Turn off the Num5 shortcut first.",
+    "Запрашиваю новые ответы…": "Requesting fresh answers…",
     "Заполнить тест": "Answer test",
     "Открыть настройки": "Open settings",
     "Индикатор: скрыть / показать": "Hide / show indicator",

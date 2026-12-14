@@ -8,6 +8,7 @@
   let busy = false;
   let modelRequestId = 0;
   let refreshRequestId = 0;
+  let savingIndicator = false;
   const actionButtons = [
     "btnRun",
     "btnApply",
@@ -103,11 +104,17 @@
     const enabled = state.config.enabled !== false;
     $("btnPause").textContent = enabled ? "Пауза" : "Продолжить";
     $("btnPause").setAttribute("aria-pressed", String(!enabled));
-    $("indicatorMode").value = state.config.indicatorMode || "normal";
+    if (!savingIndicator)
+      $("indicatorMode").value = state.config.indicatorMode || "normal";
+    const retryKey = state.config.shortcuts?.regenerate || "";
+    $("regenerateShortcut").textContent = E.shortcutLabel(retryKey);
+    $("regenerateShortcut").hidden = !retryKey;
     $("runShortcut").textContent = E.shortcutLabel(
       (state.config.shortcuts || E.DEFAULT_SHORTCUTS).run,
     );
-    $("numpadHint").hidden = state.config.numpadHotkey === false;
+    $("numpadHint").hidden =
+      state.config.numpadHotkey === false ||
+      Object.values(state.config.shortcuts || {}).includes("Numpad5");
     buttons(busy);
     const ready = Boolean(state.frame);
     $("connection").textContent = ready ? "Форма найдена" : "Нет теста";
@@ -245,12 +252,22 @@
     }
   });
   $("indicatorMode").addEventListener("change", async () => {
+    const select = $("indicatorMode");
+    savingIndicator = true;
+    select.disabled = true;
     try {
-      await E.request("SAVE_CONFIG", {
-        indicatorMode: $("indicatorMode").value,
+      const saved = await E.request("SAVE_CONFIG", {
+        indicatorMode: select.value,
       });
+      ++refreshRequestId;
+      if (state) state.config = { ...state.config, ...saved };
+      select.value = saved.indicatorMode;
     } catch (error) {
+      select.value = state?.config?.indicatorMode || "normal";
       feedback(error.message, "error");
+    } finally {
+      savingIndicator = false;
+      select.disabled = false;
     }
   });
   $("uiLanguage").addEventListener("change", async () => {

@@ -414,7 +414,15 @@
     $(id).addEventListener("change", saveControls);
   for (const input of shortcutInputs) {
     input.addEventListener("keydown", (event) => {
-      if (event.code === "Tab") return;
+      const modified =
+        event.ctrlKey || event.altKey || event.metaKey || event.shiftKey;
+      if (
+        event.code === "Tab" &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey
+      )
+        return;
       event.preventDefault();
       event.stopPropagation();
       if (event.code === "Escape") {
@@ -422,7 +430,8 @@
         return;
       }
       if (event.repeat || event.isComposing) return;
-      const clear = ["Backspace", "Delete"].includes(event.code);
+      if (event.getModifierState?.("AltGraph")) return;
+      const clear = !modified && ["Backspace", "Delete"].includes(event.code);
       const shortcut = clear ? "" : E.shortcutFromEvent(event);
       if (!clear && !shortcut) return;
       if (
