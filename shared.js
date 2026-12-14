@@ -85,11 +85,33 @@
   const DEFAULT_SHORTCUTS = Object.freeze({
     run: "Ctrl+Shift+KeyY",
     regenerate: "",
+    apply: "",
+    schema: "",
+    generate: "",
     settings: "Alt+Shift+KeyO",
     indicator: "Alt+Shift+KeyI",
     pause: "Alt+Shift+KeyP",
     uninstall: "",
   });
+  const NUMPAD_SHORTCUTS = Object.freeze({
+    schema: "Numpad1",
+    apply: "Numpad2",
+    generate: "Numpad3",
+    pause: "Numpad4",
+    run: "Numpad5",
+    indicator: "Numpad6",
+    settings: "Numpad7",
+    regenerate: "Numpad8",
+  });
+  function activeNumpadShortcuts(config) {
+    if (config.numpadHotkey === false) return {};
+    const assigned = new Set(
+      Object.values({ ...DEFAULT_SHORTCUTS, ...config.shortcuts }),
+    );
+    return Object.fromEntries(
+      Object.entries(NUMPAD_SHORTCUTS).filter(([, key]) => !assigned.has(key)),
+    );
+  }
   const DEFAULTS = Object.freeze({
     uiLanguage: "auto",
     uiTheme: "auto",
@@ -767,6 +789,7 @@
     api,
     DEFAULTS,
     DEFAULT_SHORTCUTS,
+    activeNumpadShortcuts,
     normalizeShortcut,
     shortcutFromEvent,
     shortcutLabel,

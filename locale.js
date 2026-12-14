@@ -269,7 +269,14 @@
     "Сочетание для индикатора": "Indicator shortcut",
     "Сочетание для паузы": "Pause shortcut",
     "Сочетание для подтверждения удаления": "Uninstall confirmation shortcut",
-    "Запуск клавишей Num5": "Run with Num5",
+    "Стандартные клавиши NumPad": "Default number pad shortcuts",
+    "Включите Num Lock. Свои назначения имеют приоритет.":
+      "Turn on Num Lock. Custom assignments take precedence.",
+    "Num1: прочитать вопросы; Num2: вставить сохранённые ответы; Num3: получить ответы; Num4: пауза; Num5: заполнить тест; Num6: индикатор; Num7: настройки; Num8: запросить заново.":
+      "Num1: read questions; Num2: apply saved answers; Num3: get answers; Num4: pause; Num5: fill form; Num6: indicator; Num7: settings; Num8: request again.",
+    "Сочетание для вставки ответов": "Apply answers shortcut",
+    "Сочетание для чтения вопросов": "Read questions shortcut",
+    "Сочетание для получения ответов": "Get answers shortcut",
     "Без Ctrl, Alt и Shift; вне полей ввода":
       "Without Ctrl, Alt, or Shift; outside input fields",
     "Пауза останавливает дальнейшую вставку и новые запросы. Уже отправленный запрос может завершиться; полученные ответы сохраняются.":

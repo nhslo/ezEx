@@ -31,6 +31,8 @@ Open ezEx settings, select your AI provider and model, and enter its API key. Ol
 
 In **Управление и индикатор**, assign a shortcut to **Запросить заново** or any other listed action. You can use a single key or a combination; the page must be focused and your browser/OS must pass the key through. Shortcuts are not intercepted while typing in a form. Choose **Компактный** for a small status mark or **Выключен** to show status only in the extension popup.
 
+With Num Lock on, the default number pad shortcuts are Num1 (read questions), Num2 (apply saved answers), Num3 (get answers), Num4 (pause/resume), Num5 (fill), Num6 (indicator), Num7 (settings), and Num8 (request again). Existing custom shortcuts take precedence. Turn the default number pad shortcuts off in settings if you don't want them.
+
 ## Build from source (developers)
 
 Requires Node.js and npm.

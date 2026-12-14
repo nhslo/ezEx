@@ -66,6 +66,7 @@ function fixture(cachedAnswers = answers, settings = {}) {
   let listener;
   let generations = 0;
   const routed = [];
+  const controls = [];
   const forced = [];
   let storageListener;
   w.HTMLElement.prototype.getClientRects = function () {
@@ -117,6 +118,14 @@ function fixture(cachedAnswers = answers, settings = {}) {
           routed.push(message.payload.action);
           return { ok: true, data: true };
         }
+        if (
+          ["TOGGLE_ENABLED", "TOGGLE_INDICATOR", "OPEN_OPTIONS"].includes(
+            message.type,
+          )
+        ) {
+          controls.push(message.type);
+          return { ok: true, data: true };
+        }
         throw new Error("Unexpected message: " + message.type);
       },
     },
@@ -156,6 +165,7 @@ function fixture(cachedAnswers = answers, settings = {}) {
     dom,
     w,
     routed,
+    controls,
     forced,
     send,
     setConfig(patch) {
@@ -379,4 +389,63 @@ test("embedded form status can be rendered by the tab instead of the frame", asy
     f.w.document.getElementById("ezex-status").dataset.mode,
     "compact",
   );
+});
+
+test("NumPad defaults dispatch all eight actions, respect editable fields, Num Lock, custom keys and pause", async (t) => {
+  const f = fixture();
+  t.after(() => f.w.close());
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  await settle();
+  const press = (
+    digit,
+    key = String(digit),
+    target = f.w.document.body,
+    overrides = {},
+  ) =>
+    target.dispatchEvent(
+      new f.w.KeyboardEvent("keydown", {
+        code: "Numpad" + digit,
+        key,
+        bubbles: true,
+        cancelable: true,
+        ...overrides,
+      }),
+    );
+  for (let digit = 1; digit <= 8; digit++) assert.equal(press(digit), false);
+  assert.deepEqual(f.routed, [
+    "schema",
+    "apply",
+    "generate",
+    "run",
+    "regenerate",
+  ]);
+  assert.deepEqual(f.controls, [
+    "TOGGLE_ENABLED",
+    "TOGGLE_INDICATOR",
+    "OPEN_OPTIONS",
+  ]);
+  assert.equal(press(9), true);
+  assert.equal(press(2, "ArrowDown"), true);
+  assert.equal(
+    press(8, "8", f.w.document.querySelector('input[type="text"]')),
+    true,
+  );
+  assert.equal(press(8, "8", f.w.document.body, { repeat: true }), true);
+  assert.equal(press(8, "8", f.w.document.body, { code: "Digit8" }), true);
+  f.setConfig({ enabled: false });
+  await settle();
+  assert.equal(press(8), true);
+  assert.equal(press(4), false);
+  f.setConfig({
+    enabled: true,
+    numpadHotkey: false,
+    shortcuts: { ...E.DEFAULT_SHORTCUTS, apply: "Numpad8" },
+  });
+  await settle();
+  assert.equal(press(5), true);
+  assert.equal(press(8), false);
+  f.setConfig({ numpadHotkey: true });
+  await settle();
+  assert.equal(press(8), false);
+  assert.deepEqual(f.routed.slice(-2), ["apply", "apply"]);
 });

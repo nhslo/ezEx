@@ -890,24 +890,19 @@
         return;
       const shortcuts = { ...E.DEFAULT_SHORTCUTS, ...config.shortcuts };
       const combo = E.shortcutFromEvent(event);
-      let action = Object.keys(shortcuts).find(
-        (key) => shortcuts[key] && shortcuts[key] === combo,
-      );
+      // A keypad key also emits navigation with Num Lock off; preserve that.
+      if (/^Numpad[0-9]$/.test(combo) && event.key !== combo.slice(-1)) return;
+      let action =
+        Object.keys(shortcuts).find(
+          (key) => shortcuts[key] && shortcuts[key] === combo,
+        ) ||
+        Object.entries(E.activeNumpadShortcuts(config)).find(
+          ([, key]) => key === combo,
+        )?.[0];
       const target = event.composedPath?.()[0] || event.target;
       const editable = target?.closest?.(
         'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]',
       );
-      if (
-        !action &&
-        !editable &&
-        config.numpadHotkey !== false &&
-        event.code === "Numpad5" &&
-        !event.ctrlKey &&
-        !event.altKey &&
-        !event.shiftKey &&
-        !event.metaKey
-      )
-        action = "run";
       if (!action && !editable && config.legacyCtrlA && combo === "Ctrl+KeyA")
         action = "run";
       const isActivatingControl =
@@ -919,7 +914,10 @@
         !action ||
         editable ||
         isActivatingControl ||
-        (["run", "regenerate"].includes(action) && config.enabled === false)
+        (["run", "regenerate", "apply", "schema", "generate"].includes(
+          action,
+        ) &&
+          config.enabled === false)
       )
         return;
       event.preventDefault();
@@ -927,6 +925,9 @@
       const type = {
         run: "ROUTE_ACTION",
         regenerate: "ROUTE_ACTION",
+        apply: "ROUTE_ACTION",
+        schema: "ROUTE_ACTION",
+        generate: "ROUTE_ACTION",
         settings: "OPEN_OPTIONS",
         indicator: "TOGGLE_INDICATOR",
         pause: "TOGGLE_ENABLED",

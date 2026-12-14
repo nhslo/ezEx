@@ -106,15 +106,18 @@
     $("btnPause").setAttribute("aria-pressed", String(!enabled));
     if (!savingIndicator)
       $("indicatorMode").value = state.config.indicatorMode || "normal";
-    const retryKey = state.config.shortcuts?.regenerate || "";
-    $("regenerateShortcut").textContent = E.shortcutLabel(retryKey);
-    $("regenerateShortcut").hidden = !retryKey;
-    $("runShortcut").textContent = E.shortcutLabel(
-      (state.config.shortcuts || E.DEFAULT_SHORTCUTS).run,
-    );
-    $("numpadHint").hidden =
-      state.config.numpadHotkey === false ||
-      Object.values(state.config.shortcuts || {}).includes("Numpad5");
+    const shortcuts = { ...E.DEFAULT_SHORTCUTS, ...state.config.shortcuts };
+    const numpad = E.activeNumpadShortcuts(state.config);
+    for (const [id, action] of [
+      ["regenerateShortcut", "regenerate"],
+      ["applyShortcut", "apply"],
+    ]) {
+      const keys = [shortcuts[action], numpad[action]].filter(Boolean);
+      $(id).textContent = keys.map((key) => E.shortcutLabel(key)).join(" / ");
+      $(id).hidden = !keys.length;
+    }
+    $("runShortcut").textContent = E.shortcutLabel(shortcuts.run || numpad.run);
+    $("numpadHint").hidden = !numpad.run || !shortcuts.run;
     buttons(busy);
     const ready = Boolean(state.frame);
     $("connection").textContent = ready ? "Форма найдена" : "Нет теста";

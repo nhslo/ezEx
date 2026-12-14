@@ -296,6 +296,30 @@
                 readonly
                 aria-label="Сочетание для повторного запроса"
               />
+              <label for="shortcutApply">Вставить сохранённые ответы</label>
+              <input
+                id="shortcutApply"
+                data-shortcut-action="apply"
+                type="text"
+                readonly
+                aria-label="Сочетание для вставки ответов"
+              />
+              <label for="shortcutSchema">Прочитать вопросы</label>
+              <input
+                id="shortcutSchema"
+                data-shortcut-action="schema"
+                type="text"
+                readonly
+                aria-label="Сочетание для чтения вопросов"
+              />
+              <label for="shortcutGenerate">Получить ответы</label>
+              <input
+                id="shortcutGenerate"
+                data-shortcut-action="generate"
+                type="text"
+                readonly
+                aria-label="Сочетание для получения ответов"
+              />
               <label for="shortcutSettings">Открыть настройки</label
               ><input
                 id="shortcutSettings"
@@ -332,10 +356,17 @@
             </div>
             <label class="check-row"
               ><span
-                ><strong>Запуск клавишей Num5</strong
-                ><small>Без Ctrl, Alt и Shift; вне полей ввода</small></span
+                ><strong>Стандартные клавиши NumPad</strong
+                ><small
+                  >Включите Num Lock. Свои назначения имеют приоритет.</small
+                ></span
               ><input id="numpadHotkey" type="checkbox" role="switch"
             /></label>
+            <p class="help">
+              Num1: прочитать вопросы; Num2: вставить сохранённые ответы; Num3:
+              получить ответы; Num4: пауза; Num5: заполнить тест; Num6:
+              индикатор; Num7: настройки; Num8: запросить заново.
+            </p>
             <p class="help">
               Пауза останавливает дальнейшую вставку и новые запросы. Уже
               отправленный запрос может завершиться; полученные ответы

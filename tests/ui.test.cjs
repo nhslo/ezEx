@@ -295,7 +295,7 @@ test("popup exposes fresh requests without expanding advanced settings", async (
   });
   await ready(
     () =>
-      $("regenerateShortcut").textContent === "F8" &&
+      $("regenerateShortcut").textContent === "F8 / Numpad8" &&
       !$("regenerateShortcut").hidden,
   );
   $("btnRegenerate").click();
