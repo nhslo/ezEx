@@ -1,7 +1,8 @@
 (() => {
   "use strict";
+  // Google Forms (docs.google.com/forms/.../viewform).
   const E = globalThis.EzEx;
-  if (!E || globalThis.EzExGoogleForms) return;
+  if (!E || !globalThis.EzExSites || globalThis.EzExGoogleForms) return;
   const { text, normalize } = E;
   const CHOICES = '[role="radio"], [role="checkbox"]';
   const TEXT =
@@ -556,15 +557,22 @@
       )
     );
   }
-  globalThis.EzExGoogleForms = {
+  const adapter = {
+    id: "google-forms",
+    name: "Google Forms",
+    isForms: true,
+    priority: 10,
+    detect: (_doc, loc) => E.googleFormsUrl(loc.href),
     roots,
     rawId,
     titleOf,
     formTitle,
     getSchema,
     rootFor,
-    alreadyFilled,
+    alreadyFilled: (question) => alreadyFilled(question),
     fill,
     matchesAnswer,
   };
+  globalThis.EzExGoogleForms = adapter;
+  EzExSites.register(adapter);
 })();

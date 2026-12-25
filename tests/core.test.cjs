@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const E = require("../shared.js");
+const E = require("../core/shared.js");
 const read = (file) =>
   fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -146,7 +146,10 @@ function harness(fetchImpl, getImpl) {
           ? body.contents[0].parts.find((p) =>
               p.text?.startsWith('{"formTitle"'),
             ).text
-          : body.messages.find((m) => m.role === "user").content;
+          : [body.messages.find((m) => m.role === "user").content]
+              .flat()
+              .map((part) => (typeof part === "string" ? part : part.text))
+              .find((part) => part?.startsWith('{"formTitle"'));
         const questions = JSON.parse(formText).questions;
         posts.push({
           questions,
@@ -186,8 +189,8 @@ function harness(fetchImpl, getImpl) {
       return new Response(JSON.stringify({ models: [] }), { status: 200 });
     },
   });
-  vm.runInContext(read("shared.js"), context);
-  vm.runInContext(read("background.js"), context);
+  vm.runInContext(read("core/shared.js"), context);
+  vm.runInContext(read("background/background.js"), context);
   function send(
     type,
     payload = {},
@@ -700,6 +703,51 @@ test("OpenAI uses strict JSON Schema mode and allows versioned model IDs", async
       providerModels: { openrouter: "meta-llama/model:free" },
     }).providerModels.openrouter,
     "meta-llama/model:free",
+  );
+});
+test("question pictures reach OpenAI and Claude as inline images", async () => {
+  const pictured = {
+    ...schema(1),
+    questions: [
+      {
+        ...question(1),
+        images: [
+          {
+            url: "https://moodle.example.edu/pluginfile.php/1/a.png",
+            mimeType: "image/png",
+            data: "iVBORw0KGgo=",
+            altText: "схема",
+          },
+        ],
+      },
+    ],
+  };
+  const h = harness();
+  await h.send("SAVE_CONFIG", {
+    provider: "openai",
+    providerApiKeys: { openai: "openai-key" },
+    providerModels: { openai: "gpt-5.1" },
+  });
+  await h.send("GENERATE_ANSWERS", { schema: pictured });
+  const content = h.posts[0].body.messages[1].content;
+  assert.ok(
+    content.some(
+      (part) =>
+        part.type === "image_url" &&
+        part.image_url.url === "data:image/png;base64,iVBORw0KGgo=",
+    ),
+  );
+  await h.send("SAVE_CONFIG", {
+    provider: "anthropic",
+    providerApiKeys: { anthropic: "claude-key" },
+    providerModels: { anthropic: "claude-sonnet-5" },
+  });
+  await h.send("GENERATE_ANSWERS", { schema: pictured, force: true });
+  const claude = h.posts[1].body.messages[0].content;
+  assert.ok(
+    claude.some(
+      (part) => part.type === "image" && part.source.media_type === "image/png",
+    ),
   );
 });
 test("Ollama reads local models and generates without an API key", async () => {

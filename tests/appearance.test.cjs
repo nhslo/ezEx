@@ -42,8 +42,8 @@ function fixture(
       },
     },
   };
-  w.eval(read("locale.js"));
-  w.eval(read("theme.js"));
+  w.eval(read("core/locale.js"));
+  w.eval(read("core/theme.js"));
   return {
     dom,
     w,

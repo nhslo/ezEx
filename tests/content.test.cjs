@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const fs = require("node:fs");
 const path = require("node:path");
-const E = require("../shared.js");
+const E = require("../core/shared.js");
 const read = (file) =>
   fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 const q = (id, title, type, choices = []) => ({
@@ -134,10 +134,18 @@ function fixture(cachedAnswers = answers, settings = {}) {
       portal.hidden = true;
     }),
   );
-  w.eval(read("shared.js"));
-  w.eval(read("locale.js"));
-  w.eval(read("theme.js"));
-  w.eval(read("content.js"));
+  for (const file of [
+    "core/shared.js",
+    "core/locale.js",
+    "core/theme.js",
+    "content/dom.js",
+    "content/registry.js",
+    "sites/microsoft-forms/microsoft-forms.js",
+    "sites/google-forms/google-forms.js",
+    "sites/moodle/moodle.js",
+    "content/content.js",
+  ])
+    w.eval(read(file));
   function send(type, payload = {}) {
     return new Promise((resolve, reject) =>
       listener({ type, payload }, {}, (result) =>
@@ -289,7 +297,7 @@ test("run respects existing answers; disabled fields count as missing", async (t
 test("duplicate content injection registers only one listener", (t) => {
   const f = fixture();
   t.after(() => f.w.close());
-  f.w.eval(read("content.js"));
+  f.w.eval(read("content/content.js"));
   assert.equal(f.w.__ezexLoaded, true);
 });
 

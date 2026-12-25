@@ -5,6 +5,11 @@ module.exports = [
   {
     files: [
       "*.js",
+      "core/**/*.js",
+      "background/**/*.js",
+      "content/**/*.js",
+      "sites/**/*.js",
+      "pages/**/*.js",
       "tests/**/*.js",
       "tests/**/*.cjs",
       "scripts/**/*.cjs",
@@ -18,6 +23,10 @@ module.exports = [
           "EzExUI",
           "EzExLocale",
           "EzExTheme",
+          "EzExDom",
+          "EzExSites",
+          "CSS",
+          "structuredClone",
           "chrome",
           "browser",
           "importScripts",

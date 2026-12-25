@@ -1,15 +1,15 @@
 {
   "manifest_version": 3,
   "name": "ezEx",
-  "version": "2.5.0",
-  "description": "Teams, Microsoft Forms и Google Forms: Gemini, Claude, GPT и другие модели.",
+  "version": "3.0.0",
+  "description": "Teams, Microsoft Forms, Google Forms и Moodle: Gemini, Claude, GPT и другие модели.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "permissions": ["storage", "tabs", "webNavigation"],
+  "permissions": ["storage", "tabs", "webNavigation", "scripting", "activeTab"],
   "host_permissions": [
     "https://forms.office.com/*",
     "https://teams.microsoft.com/*",
@@ -39,7 +39,7 @@
     "https://*/*"
   ],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background/background.js"
   },
   "content_scripts": [
     {
@@ -54,11 +54,15 @@
         "https://docs.google.com/forms/*"
       ],
       "js": [
-        "shared.js",
-        "locale.js",
-        "theme.js",
-        "google-forms.js",
-        "content.js"
+        "core/shared.js",
+        "core/locale.js",
+        "core/theme.js",
+        "content/dom.js",
+        "content/registry.js",
+        "sites/microsoft-forms/microsoft-forms.js",
+        "sites/google-forms/google-forms.js",
+        "sites/moodle/moodle.js",
+        "content/content.js"
       ],
       "run_at": "document_idle",
       "all_frames": true
@@ -66,18 +70,36 @@
   ],
   "action": {
     "default_title": "ezEx",
-    "default_popup": "popup.html",
+    "default_popup": "pages/popup/popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png"
     }
   },
-  "options_page": "options.html",
+  "options_page": "pages/options/options.html",
   "commands": {
     "_execute_action": {
       "suggested_key": {
         "default": "Alt+Shift+E"
       }
+    },
+    "run-fill": {
+      "suggested_key": {
+        "default": "Alt+Shift+Y"
+      },
+      "description": "Заполнить тест на открытой вкладке (работает и на Moodle)"
+    },
+    "next-answer": {
+      "suggested_key": {
+        "default": "Alt+Shift+N"
+      },
+      "description": "Вставить следующий подготовленный ответ"
+    },
+    "toggle-pause": {
+      "description": "Пауза / продолжить ezEx"
+    },
+    "toggle-indicator": {
+      "description": "Скрыть / показать индикатор"
     }
   }
 }

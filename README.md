@@ -1,8 +1,30 @@
 # ezEx
 
-AI-assisted form filling for Microsoft Teams, Microsoft Forms and Google Forms.
+AI-assisted form filling for Microsoft Teams, Microsoft Forms, Google Forms and Moodle.
 
 Supports Gemini, OpenAI, Claude, OpenRouter, Groq, DeepSeek, Mistral, Together AI, Fireworks, Cerebras, SambaNova, Ollama and compatible APIs (including local Ollama).
+
+Question pictures are sent to every provider that accepts images (Gemini, OpenAI, Claude, OpenRouter, vision models in Ollama); they can be switched off in settings.
+
+## Project layout
+
+```
+core/        shared settings, shortcuts, locale, theme, UI helpers
+background/  service worker: AI requests, cache, injection, browser shortcuts
+content/     content engine (dom.js, registry.js, content.js) — site independent
+sites/       one folder per website: microsoft-forms/, google-forms/, moodle/
+pages/       popup/ and options/ pages
+```
+
+To support another website add a folder to `sites/` — see [sites/README.md](sites/README.md).
+
+## Moodle
+
+Moodle runs on every university's own domain. Either press the browser shortcut **Fill test** (default `Alt+Shift+Y`, change it at `chrome://extensions/shortcuts`) or click **Fill test** in the ezEx menu on the quiz page — the browser grants access to that tab. To make in-page shortcuts and auto-run work permanently, add the site address in settings → **Own sites · Moodle**.
+
+## Shortcuts
+
+In-page shortcuts accept any key with Ctrl, Alt or ⌘ (letters, digits, Delete, Backspace, arrows, punctuation); F1–F24, numpad keys, Insert, Home, End, PgUp, PgDn work alone too. Browser shortcuts (`run-fill`, `next-answer`, `toggle-pause`, `toggle-indicator`) work on every site, even while a text field is focused.
 
 ## Install (Chrome, Edge, Brave, Vivaldi, Opera)
 

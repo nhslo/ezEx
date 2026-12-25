@@ -14,6 +14,7 @@
     "btnSchema",
     "btnGenerate",
     "btnRegenerate",
+    "btnNext",
   ];
   function feedback(message, kind = "info") {
     U.status($("status"), message, kind);
@@ -115,9 +116,10 @@
     $("formTitle").textContent =
       state.frame?.title || EzExLocale.translate("Откройте тест");
     $("formTitle").title = state.frame?.title || "";
-    $("pageHint").textContent =
-      state.frame?.host ||
-      "teams.cloud.microsoft · forms.office.com · docs.google.com/forms";
+    $("pageHint").textContent = state.frame
+      ? (state.frame.siteName ? state.frame.siteName + " · " : "") +
+        state.frame.host
+      : "Teams · Microsoft Forms · Google Forms · Moodle";
     $("questionCount").textContent = state.frame?.questionCount ?? "—";
     $("autoRun").checked = state.config.autoRun;
     if (!ready) feedback(state.error, "info");
@@ -220,6 +222,7 @@
     btnSchema: "schema",
     btnGenerate: "generate",
     btnRegenerate: "regenerate",
+    btnNext: "next",
   }))
     $(id).addEventListener("click", () => run(action));
   $("btnOptions").addEventListener("click", () =>

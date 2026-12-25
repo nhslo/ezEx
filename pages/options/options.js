@@ -8,6 +8,7 @@
     "respectExistingAnswers",
     "debugLogs",
     "legacyCtrlA",
+    "sendImages",
   ];
   const links = {
     gemini: ["Google AI Studio", "https://aistudio.google.com/apikey"],
@@ -160,7 +161,7 @@
         current !== "gemini" &&
         ($("apiKey").value.trim() || current === "ollama")
       ) {
-        if (force) await requestProviderOrigin();
+        if (force === "gesture") await requestProviderOrigin();
         else {
           const address =
             current === "custom"
@@ -178,7 +179,7 @@
         }
       }
       const catalog = await E.request("LIST_MODELS", {
-        force,
+        force: Boolean(force),
         provider: current,
         apiKey: $("apiKey").value.trim(),
         baseUrl: current === "custom" ? $("baseUrl").value.trim() : undefined,
@@ -335,10 +336,18 @@
           : {}),
         customInstruction: $("customInstruction").value.trim(),
         batchSize: Number($("batchSize").value),
+        answerMode: $("answerMode").value,
         ...Object.fromEntries(toggles.map((id) => [id, $(id).checked])),
       };
+      // A refused permission must not discard the rest of the settings.
+      let permissionError = "";
       if (keys[current] || current === "ollama")
-        await requestProviderOrigin(current, E.safeBaseUrl(urls[current]));
+        await requestProviderOrigin(
+          current,
+          E.safeBaseUrl(urls[current]),
+        ).catch((error) => {
+          permissionError = error.message;
+        });
       const result = await E.request("SAVE_CONFIG", patch);
       config = {
         ...config,
@@ -350,7 +359,15 @@
       if (provider() === current) selected = modelsByProvider[current];
       if (providerDrafts.get(current) === draftAtSave)
         providerDrafts.delete(current);
-      report("Настройки сохранены.");
+      if (permissionError)
+        report(
+          "Настройки сохранены, но " +
+            permissionError.charAt(0).toLowerCase() +
+            permissionError.slice(1) +
+            " Запросы к этому сервису не пройдут, пока доступ не выдан.",
+          true,
+        );
+      else report("Настройки сохранены.");
       await loadModels(true);
     } catch (error) {
       report(error.message, true);
@@ -403,7 +420,7 @@
       $("modelSearch").value,
     ),
   );
-  $("refreshModels").addEventListener("click", () => loadModels(true));
+  $("refreshModels").addEventListener("click", () => loadModels("gesture"));
   for (const id of [
     "uiLanguage",
     "uiTheme",
@@ -412,6 +429,40 @@
     "numpadHotkey",
   ])
     $(id).addEventListener("change", saveControls);
+  // Every fill option is saved at once: the save button is only for the
+  // provider, key and model, which may need a permission prompt.
+  async function savePreference(patch, message = "Настройка сохранена.") {
+    if (!config) return;
+    try {
+      const saved = await E.request("SAVE_CONFIG", patch);
+      config = { ...config, ...saved };
+      report(message);
+    } catch (error) {
+      report(error.message, true);
+    }
+  }
+  for (const id of toggles)
+    $(id).addEventListener("change", () =>
+      savePreference({ [id]: $(id).checked }),
+    );
+  $("batchSize").addEventListener("change", () =>
+    savePreference({ batchSize: Number($("batchSize").value) }),
+  );
+  $("answerMode").addEventListener("change", () =>
+    savePreference({ answerMode: $("answerMode").value }),
+  );
+  let instructionTimer;
+  $("customInstruction").addEventListener("input", () => {
+    clearTimeout(instructionTimer);
+    instructionTimer = setTimeout(
+      () =>
+        savePreference(
+          { customInstruction: $("customInstruction").value.trim() },
+          "Указания сохранены.",
+        ),
+      600,
+    );
+  });
   for (const input of shortcutInputs) {
     input.addEventListener("keydown", (event) => {
       if (event.code === "Tab") return;
@@ -422,9 +473,34 @@
         return;
       }
       if (event.repeat || event.isComposing) return;
-      const clear = ["Backspace", "Delete"].includes(event.code);
+      const plainKey =
+        !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
+      // Ctrl+Delete, Alt+Backspace… are real shortcuts; the bare keys clear.
+      const clear = plainKey && ["Backspace", "Delete"].includes(event.code);
       const shortcut = clear ? "" : E.shortcutFromEvent(event);
-      if (!clear && !shortcut) return;
+      if (!clear && !shortcut) {
+        const problem = E.shortcutProblem(event);
+        if (problem === "modifier") {
+          input.value = [
+            event.ctrlKey && "Ctrl",
+            event.altKey && "Alt",
+            event.shiftKey && "Shift",
+            event.metaKey && "⌘",
+          ]
+            .filter(Boolean)
+            .concat("…")
+            .join(" + ");
+          return;
+        }
+        input.value = E.shortcutLabel(input.dataset.shortcut || "");
+        report(
+          problem === "key"
+            ? "Эту клавишу нельзя назначить. Выберите другую."
+            : "Добавьте Ctrl, Alt или ⌘ — без них можно только F1–F24, Num-клавиши, Insert, Home, End, PgUp, PgDn.",
+          true,
+        );
+        return;
+      }
       if (
         shortcut &&
         shortcutInputs.some(
@@ -436,7 +512,20 @@
       }
       input.dataset.shortcut = shortcut;
       input.value = E.shortcutLabel(shortcut);
-      saveControls();
+      saveControls().then(() => {
+        if (shortcut && E.shortcutReserved(shortcut))
+          report(
+            "Сохранено, но браузер обычно перехватывает " +
+              E.shortcutLabel(shortcut) +
+              " — выберите другое сочетание, если оно не сработает.",
+            true,
+          );
+      });
+    });
+    input.addEventListener("blur", () => {
+      input.value = EzExLocale.translate(
+        E.shortcutLabel(input.dataset.shortcut || ""),
+      );
     });
   }
   $("resetShortcuts").addEventListener("click", () => {
@@ -460,12 +549,91 @@
   });
   $("uninstallExtension").addEventListener("click", async () => {
     try {
-      await E.request("REQUEST_UNINSTALL");
-    } catch {
+      // Called right in the click: browsers show their dialog only for a gesture.
+      if (E.api.management?.uninstallSelf)
+        await E.api.management.uninstallSelf({ showConfirmDialog: true });
+      else await E.request("REQUEST_UNINSTALL");
+    } catch (error) {
+      if (/cancel|отмен/i.test(String(error?.message))) {
+        report("Удаление отменено.");
+        return;
+      }
+      const page = /Firefox\//.test(window.navigator.userAgent)
+        ? "about:addons"
+        : (/Edg\//.test(window.navigator.userAgent) ? "edge" : "chrome") +
+          "://extensions/?id=" +
+          E.api.runtime.id;
+      E.api.tabs?.create({ url: page }).catch(() => {});
       report(
         "Удаление отменено или запрещено браузером. Можно удалить ezEx на странице расширений.",
         true,
       );
+    }
+  });
+  function renderSites() {
+    const sites = config?.customSites || [];
+    $("sitesList").replaceChildren();
+    $("sitesCount").textContent = sites.length;
+    for (const origin of sites) {
+      const item = document.createElement("li");
+      const name = document.createElement("strong");
+      name.dataset.noI18n = "";
+      name.textContent = origin;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "text-button";
+      remove.textContent = "Убрать";
+      remove.addEventListener("click", async () => {
+        try {
+          await E.request("SAVE_CONFIG", {
+            customSites: (config.customSites || []).filter((x) => x !== origin),
+          }).then((saved) => (config = { ...config, ...saved }));
+          await E.api.permissions
+            ?.remove({ origins: [origin + "/*"] })
+            .catch(() => {});
+          await E.request("SYNC_SITES");
+          renderSites();
+          report("Сайт убран.");
+        } catch (error) {
+          report(error.message, true);
+        }
+      });
+      item.append(name, remove);
+      $("sitesList").append(item);
+    }
+  }
+  $("addSite").addEventListener("click", async () => {
+    const origin = E.siteOrigin($("siteInput").value);
+    if (!origin) {
+      report(
+        "Введите адрес сайта, например https://moodle.university.ru",
+        true,
+      );
+      return;
+    }
+    try {
+      // The permission prompt must be the first await of the click.
+      if (
+        !E.api.permissions ||
+        !(await E.api.permissions.request({ origins: [origin + "/*"] }))
+      )
+        throw new Error("Доступ к сайту не выдан.");
+      const saved = await E.request("SAVE_CONFIG", {
+        customSites: [...(config.customSites || []), origin],
+      });
+      config = { ...config, ...saved };
+      await E.request("SYNC_SITES");
+      $("siteInput").value = "";
+      renderSites();
+      report("Сайт добавлен. Перезагрузите открытые вкладки этого сайта.");
+    } catch (error) {
+      report(error.message, true);
+    }
+  });
+  $("siteInput").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      $("addSite").click();
     }
   });
   $("clearHistory").addEventListener("click", async () => {
@@ -561,6 +729,11 @@
           );
           $("popupShortcut").textContent =
             action?.shortcut || "назначьте в браузере";
+          const byName = (name) =>
+            commands.find((command) => command.name === name)?.shortcut ||
+            "не назначено";
+          $("commandRun").textContent = byName("run-fill");
+          $("commandNext").textContent = byName("next-answer");
         })
         .catch(() => {});
     }
@@ -584,6 +757,14 @@
     toggles.forEach((id) => {
       $(id).checked = config[id];
     });
+    $("answerMode").value = config.answerMode || "all";
+    renderSites();
+    if (location.hash === "#uninstall") {
+      $("uninstallRow").closest("details").open = true;
+      $("uninstallRow").scrollIntoView({ block: "center" });
+      $("uninstallExtension").focus();
+      report("Нажмите «Удалить…», чтобы подтвердить удаление ezEx.");
+    }
     updateProviderFields();
     $("saveButton").disabled = false;
     await Promise.all([loadModels(), history()]);

@@ -1,4 +1,4 @@
-if (typeof importScripts === "function") importScripts("shared.js");
+if (typeof importScripts === "function") importScripts("../core/shared.js");
 (() => {
   "use strict";
   const E = EzEx;
@@ -14,6 +14,19 @@ if (typeof importScripts === "function") importScripts("shared.js");
   const modelMetadata = new Map();
   const catalogFlights = new Map();
   let configWrites = Promise.resolve();
+  // Order matters: helpers, registry, site adapters, then the engine.
+  const CONTENT_FILES = [
+    "core/shared.js",
+    "core/locale.js",
+    "core/theme.js",
+    "content/dom.js",
+    "content/registry.js",
+    "sites/microsoft-forms/microsoft-forms.js",
+    "sites/google-forms/google-forms.js",
+    "sites/moodle/moodle.js",
+    "content/content.js",
+  ];
+  const SITE_SCRIPT_PREFIX = "ezex-site-";
 
   E.listen((message, sender) => {
     const p = message.payload || {};
@@ -25,11 +38,7 @@ if (typeof importScripts === "function") importScripts("shared.js");
           api.runtime.openOptionsPage().then(() => true),
         );
       case "REQUEST_UNINSTALL":
-        return fromControl(sender, () => {
-          if (!api.management?.uninstallSelf)
-            throw new Error("Удалите ezEx через страницу расширений браузера.");
-          return api.management.uninstallSelf({ showConfirmDialog: true });
-        });
+        return fromControl(sender, () => requestUninstall(sender));
       case "TOGGLE_INDICATOR":
       case "TOGGLE_ENABLED":
         return fromControl(sender, () => {
@@ -38,16 +47,7 @@ if (typeof importScripts === "function") importScripts("shared.js");
             return saveConfig(
               message.type === "TOGGLE_ENABLED"
                 ? { enabled: !config.enabled }
-                : {
-                    indicatorMode:
-                      config.indicatorMode === "off"
-                        ? config.indicatorRestoreMode
-                        : "off",
-                    indicatorRestoreMode:
-                      config.indicatorMode === "off"
-                        ? config.indicatorRestoreMode
-                        : config.indicatorMode,
-                  },
+                : indicatorToggle(config),
             );
           });
           configWrites = next.catch(() => {});
@@ -61,6 +61,8 @@ if (typeof importScripts === "function") importScripts("shared.js");
           configWrites = next.catch(() => {});
           return next;
         });
+      case "SYNC_SITES":
+        return fromExtension(sender, syncCustomSites);
       case "LIST_MODELS":
         return fromExtension(sender, () => listModels(p));
       case "ROUTE_ACTION":
@@ -80,20 +82,129 @@ if (typeof importScripts === "function") importScripts("shared.js");
     }
   });
 
+  function indicatorToggle(config) {
+    return {
+      indicatorMode:
+        config.indicatorMode === "off" ? config.indicatorRestoreMode : "off",
+      indicatorRestoreMode:
+        config.indicatorMode === "off"
+          ? config.indicatorRestoreMode
+          : config.indicatorMode,
+    };
+  }
   function fromExtension(sender, handler) {
     if (!sender.url?.startsWith(api.runtime.getURL("")))
       throw new Error("Действие доступно из меню расширения.");
     return handler();
   }
-  function fromControl(sender, handler) {
-    if (
-      !sender.url?.startsWith(api.runtime.getURL("")) &&
-      !E.supportedUrl(sender.url)
-    )
-      throw new Error(
-        "Действие доступно из расширения или со страницы Teams / Forms.",
-      );
+  const injectedTabs = new Set();
+  // Extension pages, built-in sites, user-added sites (Moodle) and tabs where
+  // ezEx was injected on request are allowed; any other sender is refused.
+  async function fromControl(sender, handler) {
+    const url = sender.url || "";
+    let allowed =
+      (!sender.id || sender.id === api.runtime.id) &&
+      (url.startsWith(api.runtime.getURL("")) ||
+        E.supportedUrl(url) ||
+        (sender.tab?.id != null && injectedTabs.has(sender.tab.id)) ||
+        // Our own content script (web pages cannot use runtime.sendMessage
+        // without externally_connectable), e.g. after the worker restarted.
+        (sender.id === api.runtime.id && sender.tab?.id != null));
+    if (!allowed && E.pageUrl(url)) {
+      const { customSites } = await getConfig();
+      allowed = customSites.includes(new URL(url).origin);
+    }
+    if (!allowed)
+      throw new Error("Действие доступно из расширения или со страницы теста.");
     return handler();
+  }
+  async function requestUninstall(sender) {
+    const fromPage = !sender.url?.startsWith(api.runtime.getURL(""));
+    // A page shortcut opens settings: the browser dialog needs a click there.
+    if (fromPage) {
+      await api.tabs.create({
+        url: api.runtime.getURL("pages/options/options.html#uninstall"),
+      });
+      return true;
+    }
+    if (!api.management?.uninstallSelf)
+      throw new Error("Удалите ezEx через страницу расширений браузера.");
+    return api.management.uninstallSelf({ showConfirmDialog: true });
+  }
+  async function injectInto(tabId) {
+    try {
+      if (api.scripting?.executeScript) {
+        await api.scripting.executeScript({
+          target: { tabId, allFrames: true },
+          files: CONTENT_FILES.map((file) => "/" + file),
+        });
+      } else {
+        for (const file of CONTENT_FILES)
+          await api.tabs.executeScript(tabId, {
+            file: "/" + file,
+            allFrames: true,
+          });
+      }
+      injectedTabs.add(tabId);
+      return true;
+    } catch {
+      // No permission for this page (chrome://, store, PDF) or a closed tab.
+      return false;
+    }
+  }
+  async function syncCustomSites() {
+    const { customSites } = await getConfig();
+    const granted = [];
+    for (const origin of customSites) {
+      const pattern = origin + "/*";
+      try {
+        if (await api.permissions.contains({ origins: [pattern] }))
+          granted.push(pattern);
+      } catch {
+        /* Invalid pattern: ignore. */
+      }
+    }
+    if (api.scripting?.registerContentScripts) {
+      const existing = await api.scripting
+        .getRegisteredContentScripts()
+        .catch(() => []);
+      const ours = existing
+        .filter((item) => item.id.startsWith(SITE_SCRIPT_PREFIX))
+        .map((item) => item.id);
+      const current = existing.find(
+        (item) => item.id === SITE_SCRIPT_PREFIX + "custom",
+      );
+      if (
+        current &&
+        JSON.stringify([...(current.matches || [])].sort()) ===
+          JSON.stringify([...granted].sort())
+      )
+        return { sites: customSites, active: granted.length };
+      if (ours.length)
+        await api.scripting.unregisterContentScripts({ ids: ours });
+      if (granted.length)
+        await api.scripting.registerContentScripts([
+          {
+            id: SITE_SCRIPT_PREFIX + "custom",
+            matches: granted,
+            js: CONTENT_FILES,
+            allFrames: true,
+            runAt: "document_idle",
+            persistAcrossSessions: true,
+          },
+        ]);
+    } else if (api.contentScripts?.register) {
+      await globalThis.__ezexSiteScripts?.unregister?.();
+      globalThis.__ezexSiteScripts = granted.length
+        ? await api.contentScripts.register({
+            matches: granted,
+            js: CONTENT_FILES.map((file) => ({ file: "/" + file })),
+            allFrames: true,
+            runAt: "document_idle",
+          })
+        : null;
+    }
+    return { sites: customSites, active: granted.length };
   }
   async function getConfig() {
     const saved = await api.storage.local.get(Object.keys(E.DEFAULTS));
@@ -400,11 +511,21 @@ if (typeof importScripts === "function") importScripts("shared.js");
     error.detail = detail;
     throw error;
   }
-  async function findFrame(tabId) {
+  async function findFrame(tabId, inject = true) {
+    try {
+      return await probeFrames(tabId);
+    } catch (error) {
+      // Moodle and other user sites: inject on demand (shortcut/popup grant access).
+      if (!inject || !(await injectInto(tabId))) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return probeFrames(tabId);
+    }
+  }
+  async function probeFrames(tabId) {
     const frames = await api.webNavigation.getAllFrames({ tabId });
     const probes = await Promise.allSettled(
       (frames || [])
-        .filter((f) => E.supportedUrl(f.url))
+        .filter((f) => E.pageUrl(f.url))
         .map(async (frame) => {
           const probe = await E.tabRequest(tabId, frame.frameId, "FRAME_PROBE");
           return { frameId: frame.frameId, ...probe };
@@ -421,7 +542,7 @@ if (typeof importScripts === "function") importScripts("shared.js");
       );
     if (!ready.length)
       throw new Error(
-        "Откройте сам тест в Teams или Forms и дождитесь вопросов. После обновления расширения перезагрузите вкладку.",
+        "Откройте сам тест (Teams, Forms, Google Forms или Moodle) и дождитесь вопросов. После обновления расширения перезагрузите вкладку.",
       );
     return ready[0];
   }
@@ -439,7 +560,11 @@ if (typeof importScripts === "function") importScripts("shared.js");
       );
     const tabId = await resolveTabId(payload, sender);
     const action = payload.action || "run";
-    if (!["run", "schema", "generate", "regenerate", "apply"].includes(action))
+    if (
+      !["run", "schema", "generate", "regenerate", "apply", "next"].includes(
+        action,
+      )
+    )
       throw new Error("Неизвестное действие.");
     if (tabOperations.has(tabId)) return tabOperations.get(tabId);
     const promise = (async () => {
@@ -504,7 +629,7 @@ if (typeof importScripts === "function") importScripts("shared.js");
     let frame = null;
     let error = "";
     try {
-      frame = await findFrame(tabId);
+      frame = await findFrame(tabId, true);
     } catch (e) {
       error = e.message;
     }
@@ -611,11 +736,6 @@ if (typeof importScripts === "function") importScripts("shared.js");
       throw new Error("Выберите текстовую модель из списка.");
     if (provider.id === "gemini" && !E.modelCompatible({ id: model }))
       throw new Error("Выберите текстовую модель Gemini или Gemma.");
-    if (
-      provider.protocol !== "gemini" &&
-      schema.questions.some((q) => E.questionImages(q).length)
-    )
-      throw new Error("Для вопросов с изображениями выберите Google Gemini.");
     let metadata = null;
     if (provider.protocol === "gemini") {
       const catalogKey =
@@ -817,6 +937,17 @@ if (typeof importScripts === "function") importScripts("shared.js");
       return await send();
     } catch (error) {
       if (
+        error.status === 400 &&
+        /image|vision|multimodal|image_url/i.test(error.detail || "") &&
+        /"image(?:_url)?"/.test(JSON.stringify(body).slice(0, 2000000))
+      )
+        throw new Error(
+          "Модель " +
+            model +
+            " не принимает изображения. Выберите модель с поддержкой изображений (vision) или выключите «Отправлять изображения» в настройках.",
+          { cause: error },
+        );
+      if (
         provider.protocol !== "anthropic" &&
         error.status === 400 &&
         /response.?format|json.?schema|json.?mode/i.test(error.detail) &&
@@ -881,11 +1012,10 @@ if (typeof importScripts === "function") importScripts("shared.js");
   async function buildRequest(schema, config, metadata, repair) {
     if (config.provider && config.provider !== "gemini") {
       const provider = providerInfo(config.provider);
-      if (schema.questions.some((q) => E.questionImages(q).length))
-        throw new Error(
-          "Вопросы с изображениями сейчас поддерживает Google Gemini.",
-        );
-      const instruction = buildInstruction(schema, config, repair);
+      const instruction =
+        buildInstruction(schema, config, repair) +
+        "\nUse attached images as context for the question data.";
+      const pictures = await collectImages(schema, provider);
       const formData = JSON.stringify({
         formTitle: schema.formTitle,
         locale: schema.locale,
@@ -898,14 +1028,51 @@ if (typeof importScripts === "function") importScripts("shared.js");
           answerFormat: q.answerFormat,
           constraints: q.constraints,
           otherChoice: q.otherChoice,
+          images: E.questionImages(q).map((image) => ({
+            choiceText: text(image.choiceText),
+            altText: text(image.altText),
+          })),
         })),
       });
+      const anthropicContent = [{ type: "text", text: formData }];
+      const openaiContent = [{ type: "text", text: formData }];
+      for (const { references, image } of pictures) {
+        const label = {
+          type: "text",
+          text:
+            "Image references (question id and option): " +
+            references.join(" | "),
+        };
+        anthropicContent.push(label, {
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: image.inlineData.mimeType,
+            data: image.inlineData.data,
+          },
+        });
+        openaiContent.push(label, {
+          type: "image_url",
+          image_url: {
+            url:
+              "data:" +
+              image.inlineData.mimeType +
+              ";base64," +
+              image.inlineData.data,
+          },
+        });
+      }
       if (provider.protocol === "anthropic") {
         return {
           model: activeModel(config),
           max_tokens: Math.min(32768, metadata?.outputTokenLimit || 16000),
           system: instruction,
-          messages: [{ role: "user", content: formData }],
+          messages: [
+            {
+              role: "user",
+              content: pictures.length ? anthropicContent : formData,
+            },
+          ],
           tools: [
             {
               name: "return_answers",
@@ -921,7 +1088,10 @@ if (typeof importScripts === "function") importScripts("shared.js");
         model: activeModel(config),
         messages: [
           { role: "system", content: instruction },
-          { role: "user", content: formData },
+          {
+            role: "user",
+            content: pictures.length ? openaiContent : formData,
+          },
         ],
       };
       if (provider.id === "openai") {
@@ -940,7 +1110,7 @@ if (typeof importScripts === "function") importScripts("shared.js");
       }
       return request;
     }
-    const gemma = config.geminiModel.startsWith("gemma-");
+    const gemma = activeModel(config).startsWith("gemma-");
     const instruction =
       buildInstruction(schema, config, repair) +
       "\nUse attached images as context for the question data.";
@@ -966,50 +1136,17 @@ if (typeof importScripts === "function") importScripts("shared.js");
         }),
       },
     ];
-    const uniqueImages = new Map();
-    for (const question of schema.questions) {
-      for (const image of E.questionImages(question)) {
-        if (!uniqueImages.has(image.url))
-          uniqueImages.set(image.url, { source: image, references: [] });
-        uniqueImages
-          .get(image.url)
-          .references.push(
-            question.id +
-              (image.choiceText
-                ? "; option: " + text(image.choiceText)
-                : "; question context"),
-          );
-      }
-    }
-    const withImages = [...uniqueImages.values()];
-    if (gemma && withImages.length)
-      throw new Error(
-        "Для вопросов с изображениями выберите Gemini: Gemma работает здесь только с текстом.",
+    for (const { references, image } of await collectImages(schema, {
+      protocol: "gemini",
+    }))
+      parts.push(
+        {
+          text:
+            "Image references (question id and option): " +
+            references.join(" | "),
+        },
+        { inlineData: image.inlineData },
       );
-    let totalBytes = 0;
-    for (let i = 0; i < withImages.length; i += 3) {
-      const images = await Promise.all(
-        withImages.slice(i, i + 3).map(async (q) => ({
-          references: q.references,
-          image: await loadImage(q.source),
-        })),
-      );
-      for (const { references, image } of images) {
-        totalBytes += image.bytes;
-        if (totalBytes > 15 * 1024 * 1024)
-          throw new Error(
-            "Изображения превышают 15 МБ. Уменьшите число вопросов в одной части в настройках.",
-          );
-        parts.push(
-          {
-            text:
-              "Image references (question id and option): " +
-              references.join(" | "),
-          },
-          { inlineData: image.inlineData },
-        );
-      }
-    }
     const generationConfig = {
       maxOutputTokens: Math.min(32768, metadata?.outputTokenLimit || 32768),
     };
@@ -1026,7 +1163,78 @@ if (typeof importScripts === "function") importScripts("shared.js");
       generationConfig,
     };
   }
+  /** Loads every distinct picture of the batch once, within a 15 MB budget. */
+  async function collectImages(schema, provider) {
+    const uniqueImages = new Map();
+    for (const question of schema.questions) {
+      for (const image of E.questionImages(question)) {
+        if (!uniqueImages.has(image.url))
+          uniqueImages.set(image.url, { source: image, references: [] });
+        uniqueImages
+          .get(image.url)
+          .references.push(
+            question.id +
+              (image.choiceText
+                ? "; option: " + text(image.choiceText)
+                : "; question context"),
+          );
+      }
+    }
+    const result = [];
+    let totalBytes = 0;
+    const entries = [...uniqueImages.values()];
+    for (let i = 0; i < entries.length; i += 3) {
+      const loaded = await Promise.all(
+        entries.slice(i, i + 3).map(async (entry) => ({
+          references: entry.references,
+          image: await loadImage(entry.source),
+        })),
+      );
+      for (const item of loaded) {
+        if (
+          provider.protocol === "anthropic" &&
+          !["image/png", "image/jpeg", "image/gif", "image/webp"].includes(
+            item.image.inlineData.mimeType,
+          )
+        )
+          throw new Error(
+            "Claude принимает изображения PNG, JPEG, GIF и WebP. Выберите Gemini для этого теста.",
+          );
+        totalBytes += item.image.bytes;
+        if (totalBytes > 15 * 1024 * 1024)
+          throw new Error(
+            "Изображения превышают 15 МБ. Уменьшите число вопросов в одной части в настройках.",
+          );
+        result.push(item);
+      }
+    }
+    return result;
+  }
+  const IMAGE_TYPES = [
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+    "image/gif",
+    "image/heic",
+    "image/heif",
+  ];
   async function loadImage(image) {
+    // Pictures read by the page itself (Moodle files need the user's session).
+    if (image.data && image.mimeType) {
+      if (!IMAGE_TYPES.includes(image.mimeType))
+        throw new Error(
+          "Неподдерживаемый формат изображения: " + image.mimeType,
+        );
+      if (!/^[A-Za-z0-9+/=]+$/.test(image.data))
+        throw new Error("Изображение повреждено.");
+      const bytes = Math.floor((image.data.length * 3) / 4);
+      if (!bytes || bytes > 15 * 1024 * 1024)
+        throw new Error("Изображение пустое или превышает 15 МБ.");
+      return {
+        bytes,
+        inlineData: { mimeType: image.mimeType, data: image.data },
+      };
+    }
     const url = new URL(image.url);
     const googleImage =
       /(?:^|\.)googleusercontent\.com$/.test(url.hostname) ||
@@ -1074,15 +1282,7 @@ if (typeof importScripts === "function") importScripts("shared.js");
           "Изображение вопроса недоступно (HTTP " + response.status + ").",
         );
       const mimeType = text(response.headers.get("content-type")).split(";")[0];
-      if (
-        ![
-          "image/png",
-          "image/jpeg",
-          "image/webp",
-          "image/heic",
-          "image/heif",
-        ].includes(mimeType)
-      )
+      if (!IMAGE_TYPES.includes(mimeType))
         throw new Error("Неподдерживаемый формат изображения: " + mimeType);
       const bytes = new Uint8Array(await response.arrayBuffer());
       if (!bytes.length || bytes.length > 15 * 1024 * 1024)
@@ -1101,7 +1301,46 @@ if (typeof importScripts === "function") importScripts("shared.js");
     });
     return promise;
   }
+  // Browser-level shortcuts (chrome://extensions/shortcuts). They work on any
+  // site, including Moodle, because pressing them grants access to the tab.
+  api.commands?.onCommand?.addListener(async (command, tab) => {
+    let target = tab?.id;
+    try {
+      target ??= (
+        await api.tabs.query({ active: true, currentWindow: true })
+      )[0]?.id;
+      if (command === "toggle-pause" || command === "toggle-indicator") {
+        const next = configWrites.then(async () => {
+          const config = await getConfig();
+          return saveConfig(
+            command === "toggle-pause"
+              ? { enabled: !config.enabled }
+              : indicatorToggle(config),
+          );
+        });
+        configWrites = next.catch(() => {});
+        await next;
+        return;
+      }
+      const action = { "run-fill": "run", "next-answer": "next" }[command];
+      if (!action || target == null) return;
+      await routeAction({ action, tabId: target }, { id: api.runtime.id });
+    } catch (error) {
+      if (target != null)
+        api.tabs
+          .sendMessage(target, {
+            type: "FRAME_INDICATOR",
+            payload: { message: error.message, state: "error" },
+          })
+          .catch(() => {});
+    }
+  });
+  syncCustomSites().catch(() => {});
+  api.tabs.onUpdated?.addListener((tabId, change) => {
+    if (change.status === "loading") injectedTabs.delete(tabId);
+  });
   api.tabs.onRemoved.addListener((tabId) => {
+    injectedTabs.delete(tabId);
     api.storage.local.remove(JOB_PREFIX + tabId).catch(() => {});
   });
 })();

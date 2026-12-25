@@ -7,23 +7,23 @@ const read = (file) =>
   fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 async function ready(predicate) {
   for (let i = 0; i < 60; i++) {
-    if (predicate()) return;
+    if (await predicate()) return;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   throw new Error("UI did not settle");
 }
 function page(file) {
-  const dom = new JSDOM(read(file + ".html"), {
-    url: "http://localhost/" + file + ".html",
+  const dom = new JSDOM(read("pages/" + file + "/" + file + ".html"), {
+    url: "http://localhost/pages/" + file + "/" + file + ".html",
     runScripts: "outside-only",
   });
   for (const script of [
     "tests/preview-api.js",
-    "shared.js",
-    "locale.js",
-    "theme.js",
-    "ui.js",
-    file + ".js",
+    "core/shared.js",
+    "core/locale.js",
+    "core/theme.js",
+    "core/ui.js",
+    "pages/" + file + "/" + file + ".js",
   ])
     dom.window.eval(read(script));
   return dom;
@@ -91,6 +91,37 @@ test("indicator and recorded hotkeys save immediately, duplicates keep the previ
   $("indicatorMode").dispatchEvent(new w.Event("change"));
   await ready(() => $("status").textContent.includes("индикатор сохранены"));
   assert.equal((await w.EzEx.request("GET_SETTINGS")).indicatorMode, "off");
+});
+
+test("fill options save without the save button; Ctrl+Delete binds, bare Delete clears", async (t) => {
+  const dom = page("options");
+  const w = dom.window;
+  t.after(() => w.close());
+  const $ = (id) => w.document.getElementById(id);
+  await ready(() => $("shortcutRun").dataset.shortcut);
+  $("autoRun").checked = true;
+  $("autoRun").dispatchEvent(new w.Event("change"));
+  $("answerMode").value = "sequential";
+  $("answerMode").dispatchEvent(new w.Event("change"));
+  $("sendImages").checked = false;
+  $("sendImages").dispatchEvent(new w.Event("change"));
+  await ready(async () => {
+    const saved = await w.EzEx.request("GET_SETTINGS");
+    return (
+      saved.autoRun && saved.answerMode === "sequential" && !saved.sendImages
+    );
+  });
+  const key = (code, init = {}) =>
+    $("shortcutNext").dispatchEvent(
+      new w.KeyboardEvent("keydown", { code, bubbles: true, ...init }),
+    );
+  key("Delete", { key: "Delete", ctrlKey: true });
+  await ready(() => $("shortcutNext").dataset.shortcut === "Ctrl+Delete");
+  key("KeyQ", { key: "q" });
+  assert.match($("status").textContent, /Ctrl, Alt/);
+  assert.equal($("shortcutNext").dataset.shortcut, "Ctrl+Delete");
+  key("Delete", { key: "Delete" });
+  assert.equal($("shortcutNext").dataset.shortcut, "");
 });
 
 test("popup pause stays available and disables actions until resumed", async (t) => {

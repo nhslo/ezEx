@@ -2,27 +2,24 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const root = path.resolve(__dirname, "..");
-const assets = [
-  "shared.js",
-  "locale.js",
-  "theme.js",
-  "theme.css",
-  "background.js",
-  "content.js",
-  "google-forms.js",
-  "ui.js",
-  "popup.html",
-  "popup.css",
-  "popup.js",
-  "options.html",
-  "options.css",
-  "options.js",
-];
+// Every folder shipped in the extension (sites/<site>/ included automatically).
+const folders = ["core", "background", "content", "sites", "pages"];
+function copyTree(source, destination) {
+  fs.mkdirSync(destination, { recursive: true });
+  for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+    const from = path.join(source, entry.name);
+    const to = path.join(destination, entry.name);
+    if (entry.isDirectory()) copyTree(from, to);
+    else if (/\.(?:js|html|css|json)$/.test(entry.name))
+      fs.copyFileSync(from, to);
+  }
+}
 for (const browser of ["chrome", "firefox"]) {
   const destination = path.join(root, "dist", browser);
+  fs.rmSync(destination, { recursive: true, force: true });
   fs.mkdirSync(destination, { recursive: true });
-  for (const file of assets)
-    fs.copyFileSync(path.join(root, file), path.join(destination, file));
+  for (const folder of folders)
+    copyTree(path.join(root, folder), path.join(destination, folder));
   fs.copyFileSync(
     path.join(root, "manifest." + browser + ".json"),
     path.join(destination, "manifest.json"),
@@ -65,4 +62,7 @@ function archive(source, filename) {
 // Chromium browsers share the same Manifest V3 build.
 archive(path.join(root, "dist", "chrome"), "ezEx-" + version + "-Chromium.zip");
 // Firefox requires Mozilla signing for permanent installation.
-archive(path.join(root, "dist", "firefox"), "ezEx-" + version + "-Firefox-unsigned.zip");
+archive(
+  path.join(root, "dist", "firefox"),
+  "ezEx-" + version + "-Firefox-unsigned.zip",
+);

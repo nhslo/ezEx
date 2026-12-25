@@ -19,6 +19,9 @@
     customInstruction: "",
     debugLogs: false,
     legacyCtrlA: false,
+    sendImages: true,
+    answerMode: "all",
+    customSites: [],
     batchSize: 30,
   };
   let job = null;
@@ -54,7 +57,7 @@
     },
     runtime: {
       openOptionsPage: async () => {
-        location.href = "/options.html";
+        location.href = "/pages/options/options.html";
       },
       async sendMessage({ type, payload: p = {} }) {
         let data;
@@ -203,6 +206,9 @@
               ];
             break;
           }
+          case "SYNC_SITES":
+            data = { sites: config.customSites || [], active: 0 };
+            break;
           default:
             throw new Error("Unsupported preview action: " + type);
         }

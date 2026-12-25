@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ezEx · Teams + Google Forms</title>
+    <title>ezEx · Teams, Forms, Moodle</title>
     <link rel="stylesheet" href="popup.css" />
-    <link rel="stylesheet" href="theme.css" />
-    <script src="theme.js"></script>
+    <link rel="stylesheet" href="../../core/theme.css" />
+    <script src="../../core/theme.js"></script>
   </head>
   <body>
     <main class="panel">
@@ -15,7 +15,7 @@
           <span class="brand-mark" aria-hidden="true">e×</span>
           <div>
             <strong>ezEx</strong
-            ><span id="providerName">AI помощник · Teams + Google Forms</span>
+            ><span id="providerName">AI помощник · Teams, Forms, Moodle</span>
           </div>
         </div>
         <span class="badge" id="connection">Проверяю…</span>
@@ -28,7 +28,7 @@
         </div>
         <h1 id="formTitle" data-no-i18n>Откройте тест</h1>
         <p class="muted" id="pageHint">
-          Откройте тест в Teams, Microsoft Forms или Google Forms
+          Откройте тест в Teams, Microsoft Forms, Google Forms или Moodle
         </p>
       </section>
       <section class="model-section">
@@ -105,6 +105,7 @@
           <button id="btnSchema" type="button">Прочитать вопросы</button>
           <button id="btnGenerate" type="button">Получить ответы</button>
           <button id="btnRegenerate" type="button">Запросить заново</button>
+          <button id="btnNext" type="button">Следующий ответ</button>
         </div>
       </details>
       <footer>
@@ -140,9 +141,9 @@
         <dd id="requestCount">0</dd>
       </dl>
     </main>
-    <script src="shared.js"></script>
-    <script src="locale.js"></script>
-    <script src="ui.js"></script>
+    <script src="../../core/shared.js"></script>
+    <script src="../../core/locale.js"></script>
+    <script src="../../core/ui.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

@@ -85,8 +85,9 @@
   const DEFAULT_SHORTCUTS = Object.freeze({
     run: "Ctrl+Shift+KeyY",
     settings: "Alt+Shift+KeyO",
-    indicator: "Alt+Shift+KeyI",
+    indicator: "Alt+Shift+KeyH",
     pause: "Alt+Shift+KeyP",
+    next: "",
     uninstall: "",
   });
   const DEFAULTS = Object.freeze({
@@ -109,6 +110,10 @@
     debugLogs: false,
     batchSize: 30,
     legacyCtrlA: false,
+    sendImages: true,
+    answerMode: "all",
+    customSites: [],
+    shortcutsVersion: 2,
   });
   const HOSTS = new Set([
     "teams.cloud.microsoft",
@@ -249,6 +254,14 @@
       return false;
     }
   }
+  /** Any ordinary web page: custom sites (Moodle) live on arbitrary hosts. */
+  function pageUrl(value) {
+    try {
+      return ["https:", "http:"].includes(new URL(value).protocol);
+    } catch {
+      return false;
+    }
+  }
   function googleFormsUrl(value) {
     try {
       const url = new URL(value);
@@ -286,8 +299,42 @@
       )
     );
   }
+  /** Origins like https://moodle.example.edu that the user added for Moodle. */
+  function siteOrigin(value) {
+    let raw = text(value);
+    if (!raw) return "";
+    if (!/^[a-z]+:\/\//i.test(raw)) raw = "https://" + raw;
+    try {
+      const url = new URL(raw);
+      if (
+        !["https:", "http:"].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        (!url.hostname.includes(".") && url.hostname !== "localhost")
+      )
+        return "";
+      return url.origin;
+    } catch {
+      return "";
+    }
+  }
+  function sanitizeSites(list) {
+    return unique((Array.isArray(list) ? list : []).map(siteOrigin)).slice(
+      0,
+      100,
+    );
+  }
   function sanitizeConfig(input = {}) {
     const shortcuts = {};
+    // v1 default "Alt+Shift+I" opens the browser feedback dialog in Chrome/Edge.
+    if (
+      Number(input.shortcutsVersion || 1) < 2 &&
+      input.shortcuts?.indicator === "Alt+Shift+KeyI"
+    )
+      input = {
+        ...input,
+        shortcuts: { ...input.shortcuts, indicator: "Alt+Shift+KeyH" },
+      };
     for (const [action, fallback] of Object.entries(DEFAULT_SHORTCUTS)) {
       const raw = Object.hasOwn(input.shortcuts || {}, action)
         ? text(input.shortcuts[action])
@@ -295,7 +342,7 @@
       shortcuts[action] = normalizeShortcut(raw);
       if (raw && !shortcuts[action])
         throw new Error(
-          "Сочетание должно содержать Ctrl, Alt или Meta и одну клавишу.",
+          "Сочетание должно содержать Ctrl, Alt или ⌘ и одну клавишу (F1–F24 и клавиши Num можно без них).",
         );
     }
     const bound = Object.values(shortcuts).filter(Boolean);
@@ -364,26 +411,63 @@
       respectExistingAnswers: input.respectExistingAnswers !== false,
       debugLogs: input.debugLogs === true,
       legacyCtrlA: input.legacyCtrlA === true,
+      sendImages: input.sendImages !== false,
+      answerMode: input.answerMode === "sequential" ? "sequential" : "all",
+      customSites: sanitizeSites(input.customSites),
+      shortcutsVersion: 2,
       batchSize: Math.min(
         50,
         Math.max(5, Math.trunc(Number(input.batchSize)) || 30),
       ),
     };
   }
+  // Physical key codes (layout independent). Keys that never type text may be
+  // used alone or with Shift; every other key needs Ctrl, Alt or Meta.
+  const STANDALONE_KEY =
+    /^(?:F(?:[1-9]|1[0-9]|2[0-4])|Numpad(?:[0-9]|Add|Subtract|Multiply|Divide|Decimal|Enter)|Insert|Home|End|PageUp|PageDown|Pause|ScrollLock)$/;
+  const KEY_CODE =
+    /^(?:Key[A-Z]|Digit[0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Numpad(?:[0-9]|Add|Subtract|Multiply|Divide|Decimal|Enter)|Space|Enter|Tab|Escape|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Pause|ScrollLock|Arrow(?:Up|Down|Left|Right)|Backquote|Minus|Equal|BracketLeft|BracketRight|Backslash|IntlBackslash|Semicolon|Quote|Comma|Period|Slash)$/;
+  const MODIFIERS = ["Ctrl", "Alt", "Shift", "Meta"];
+  // Combinations the browser or OS handles itself: a page never receives them.
+  const RESERVED_SHORTCUTS = new Set([
+    "Ctrl+KeyT",
+    "Ctrl+KeyN",
+    "Ctrl+KeyW",
+    "Ctrl+Shift+KeyN",
+    "Ctrl+Shift+KeyT",
+    "Ctrl+Shift+KeyW",
+    "Ctrl+Shift+KeyQ",
+    "Ctrl+Tab",
+    "Ctrl+Shift+Tab",
+    "Ctrl+Shift+Delete",
+    "Alt+F4",
+    "Alt+Tab",
+    "Alt+Shift+KeyI",
+    "Alt+Shift+KeyT",
+    "Alt+Shift+KeyB",
+    "Ctrl+Shift+KeyI",
+    "Ctrl+Shift+KeyJ",
+    "Ctrl+Shift+KeyC",
+    "Ctrl+Shift+KeyB",
+    "Ctrl+Shift+KeyO",
+    "Meta+KeyQ",
+    "Meta+KeyW",
+    "Meta+KeyT",
+    "Meta+KeyN",
+    "Meta+Tab",
+  ]);
   function normalizeShortcut(value) {
     const parts = text(value).split("+").filter(Boolean);
     const code = parts.pop();
-    const modifiers = ["Ctrl", "Alt", "Shift", "Meta"];
     if (
-      !/^(?:Key[A-Z]|Digit[0-9]|F(?:[1-9]|1[0-2])|Numpad[0-9]|Space|Enter|Arrow(?:Up|Down|Left|Right))$/.test(
-        code || "",
-      ) ||
-      parts.some((part) => !modifiers.includes(part)) ||
+      !KEY_CODE.test(code || "") ||
+      parts.some((part) => !MODIFIERS.includes(part)) ||
       new Set(parts).size !== parts.length ||
-      !parts.some((part) => ["Ctrl", "Alt", "Meta"].includes(part))
+      (!STANDALONE_KEY.test(code) &&
+        !parts.some((part) => ["Ctrl", "Alt", "Meta"].includes(part)))
     )
       return "";
-    return [...modifiers.filter((part) => parts.includes(part)), code].join(
+    return [...MODIFIERS.filter((part) => parts.includes(part)), code].join(
       "+",
     );
   }
@@ -400,14 +484,66 @@
         .join("+"),
     );
   }
+  /** Why a key press cannot become a shortcut, or "" when it can. */
+  function shortcutProblem(event) {
+    if (
+      ["Control", "Alt", "Shift", "Meta", "AltGraph", "OS"].includes(event.key)
+    )
+      return "modifier";
+    if (!KEY_CODE.test(event.code || "")) return "key";
+    if (shortcutFromEvent(event)) return "";
+    return "modifiers";
+  }
+  function shortcutReserved(value) {
+    return RESERVED_SHORTCUTS.has(value);
+  }
+  /** Bare keys (no Ctrl/Alt/Meta) must never fire while the user is typing. */
+  function shortcutNeedsFreeFocus(value) {
+    return !/(?:^|\+)(?:Ctrl|Alt|Meta)\+/.test(value);
+  }
+  const KEY_LABELS = {
+    Backquote: "`",
+    Minus: "-",
+    Equal: "=",
+    BracketLeft: "[",
+    BracketRight: "]",
+    Backslash: "\\",
+    IntlBackslash: "\\",
+    Semicolon: ";",
+    Quote: "'",
+    Comma: ",",
+    Period: ".",
+    Slash: "/",
+    ArrowUp: "↑",
+    ArrowDown: "↓",
+    ArrowLeft: "←",
+    ArrowRight: "→",
+    Escape: "Esc",
+    Delete: "Del",
+    Insert: "Ins",
+    PageUp: "PgUp",
+    PageDown: "PgDn",
+    NumpadAdd: "Num+",
+    NumpadSubtract: "Num-",
+    NumpadMultiply: "Num*",
+    NumpadDivide: "Num/",
+    NumpadDecimal: "Num.",
+    NumpadEnter: "NumEnter",
+  };
   function shortcutLabel(value) {
+    if (!value) return "Не назначено";
     return value
-      ? value
-          .replace(/Key([A-Z])/g, "$1")
-          .replace(/Digit([0-9])/g, "$1")
-          .replace(/Meta/g, "⌘")
-          .replace(/\+/g, " + ")
-      : "Не назначено";
+      .split("+")
+      .map((part) =>
+        part === "Meta"
+          ? "⌘"
+          : KEY_LABELS[part] ||
+            part
+              .replace(/^Key([A-Z])$/, "$1")
+              .replace(/^Digit([0-9])$/, "$1")
+              .replace(/^Numpad([0-9])$/, "Num$1"),
+      )
+      .join(" + ");
   }
   function safeBaseUrl(value) {
     const raw = text(value);
@@ -768,6 +904,12 @@
     normalizeShortcut,
     shortcutFromEvent,
     shortcutLabel,
+    shortcutProblem,
+    shortcutReserved,
+    shortcutNeedsFreeFocus,
+    siteOrigin,
+    sanitizeSites,
+    pageUrl,
     DEFAULT_MODEL,
     PROVIDERS,
     HOSTS,

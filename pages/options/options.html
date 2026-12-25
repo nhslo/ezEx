@@ -4,10 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Настройки · ezEx</title>
-    <link rel="icon" type="image/png" sizes="48x48" href="icons/icon48.png" />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="48x48"
+      href="../../icons/icon48.png"
+    />
     <link rel="stylesheet" href="options.css" />
-    <link rel="stylesheet" href="theme.css" />
-    <script src="theme.js"></script>
+    <link rel="stylesheet" href="../../core/theme.css" />
+    <script src="../../core/theme.js"></script>
   </head>
   <body>
     <main class="workspace">
@@ -181,6 +186,27 @@
                 ><small>Повторная вставка заменит заполненные поля</small></span
               ><input id="respectExistingAnswers" type="checkbox" role="switch"
             /></label>
+            <label class="check-row"
+              ><span
+                ><strong>Отправлять изображения</strong
+                ><small
+                  >Картинки вопросов и вариантов уходят в модель (нужна модель с
+                  поддержкой изображений: Gemini, GPT-4o/5, Claude,
+                  vision-модели Ollama)</small
+                ></span
+              ><input id="sendImages" type="checkbox" role="switch"
+            /></label>
+            <label for="answerMode">Режим вставки</label>
+            <select id="answerMode">
+              <option value="all">Сразу все ответы</option>
+              <option value="sequential">
+                По одному · клавиша «Следующий ответ»
+              </option>
+            </select>
+            <p class="help">
+              В режиме «по одному» клавиша запуска только готовит ответы, а
+              каждое нажатие «Следующий ответ» вставляет один.
+            </p>
             <label for="batchSize">Вопросов за один запрос</label>
             <select id="batchSize">
               <option value="10">10 · длинные вопросы</option>
@@ -218,6 +244,34 @@
               Горячие клавиши можно изменить в блоке «Управление и индикатор».
             </p>
           </div>
+        </details>
+        <details id="sitesCard" class="card history-card">
+          <summary>
+            <span class="summary-icon" aria-hidden="true">⌂</span
+            ><span
+              >Свои сайты · Moodle<small
+                >Сайты университета, где ezEx работает всегда</small
+              ></span
+            >
+            <span id="sitesCount" class="count">0</span>
+          </summary>
+          <p class="help">
+            Moodle работает на любом адресе. Без добавления сайта используйте
+            браузерную клавишу «Заполнить тест» (по умолчанию Alt + Shift + Y)
+            или кнопку в меню ezEx — доступ выдаётся к открытой вкладке.
+            Добавьте адрес, чтобы работали и клавиши на странице, и автозапуск.
+          </p>
+          <div class="key-field">
+            <input
+              id="siteInput"
+              type="url"
+              placeholder="https://moodle.university.ru"
+              spellcheck="false"
+              aria-label="Адрес сайта"
+            />
+            <button id="addSite" type="button">Добавить</button>
+          </div>
+          <ul id="sitesList"></ul>
         </details>
         <details class="card history-card">
           <summary>
@@ -267,15 +321,18 @@
               режиме: ··· — работа, ✓ — готово, ! — ошибка.
             </p>
             <div class="shortcut-heading">
-              <h3>Горячие клавиши на Teams / Google Forms</h3>
+              <h3>Горячие клавиши на странице теста</h3>
               <button id="resetShortcuts" type="button" class="text-button">
                 Сбросить
               </button>
             </div>
             <p class="help">
-              Нажмите на поле и зажмите своё сочетание с Ctrl, Alt или ⌘.
-              Backspace очищает, Escape завершает ввод. Запуск не срабатывает
-              при вводе текста в форме.
+              Нажмите на поле и нажмите сочетание: любая клавиша с Ctrl, Alt или
+              ⌘ (буквы, цифры, Delete, Backspace, стрелки, знаки), а F1–F24,
+              Num-клавиши, Insert, Home, End, PgUp, PgDn — можно и без них.
+              Backspace или Delete без модификаторов очищают поле, Escape
+              завершает ввод. Клавиши без Ctrl/Alt/⌘ не срабатывают, пока вы
+              печатаете в поле формы.
             </p>
             <div class="shortcut-grid">
               <label for="shortcutRun">Заполнить тест</label
@@ -310,6 +367,14 @@
                 readonly
                 aria-label="Сочетание для паузы"
               />
+              <label for="shortcutNext">Следующий ответ (режим по одному)</label
+              ><input
+                id="shortcutNext"
+                data-shortcut-action="next"
+                type="text"
+                readonly
+                aria-label="Сочетание для следующего ответа"
+              />
               <label for="shortcutUninstall"
                 >Открыть подтверждение удаления</label
               ><input
@@ -336,14 +401,18 @@
               <p class="help">
                 В меню расширений браузера уберите закрепление ezEx. Для
                 открытия меню можно использовать
-                <kbd id="popupShortcut">Alt + Shift + E</kbd>. Страница
-                управления расширениями продолжит показывать ezEx.
+                <kbd id="popupShortcut">Alt + Shift + E</kbd>. Клавиши браузера
+                работают на любом сайте (в том числе Moodle) и даже когда фокус
+                в поле ввода: заполнить —
+                <kbd id="commandRun">Alt + Shift + Y</kbd>, следующий ответ —
+                <kbd id="commandNext">Alt + Shift + N</kbd>. Их можно изменить
+                или добавить паузу и индикатор на странице клавиш браузера.
               </p>
               <button id="browserShortcuts" class="text-button" type="button">
                 Настроить клавиши браузера ↗
               </button>
             </div>
-            <div class="uninstall-row">
+            <div id="uninstallRow" class="uninstall-row">
               <div>
                 <strong>Удалить ezEx</strong>
                 <p class="help">
@@ -376,9 +445,9 @@
         >
       </footer>
     </main>
-    <script src="shared.js"></script>
-    <script src="locale.js"></script>
-    <script src="ui.js"></script>
+    <script src="../../core/shared.js"></script>
+    <script src="../../core/locale.js"></script>
+    <script src="../../core/ui.js"></script>
     <script src="options.js"></script>
   </body>
 </html>
